@@ -170,28 +170,28 @@ export const LiveHeroCard = ({ games }: Props) => {
             {/* Times */}
             <div className="text-white" style={{ fontFamily: "Bebas Neue, sans-serif" }}>
               {isVs ? (
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-[26px] sm:text-[30px] leading-[0.95] flex-1 truncate">{game.home_team}</p>
+                <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                  <p className="text-[26px] sm:text-[30px] leading-[0.95] line-clamp-2 break-words sm:flex-1 sm:line-clamp-1">{game.home_team}</p>
                   {score ? (
-                    <span className="text-[26px] sm:text-[30px] px-2 tabular-nums shrink-0" style={{ color: "#00ff87" }} aria-label={`Placar ${score}`}>
+                    <span className="text-[26px] sm:text-[30px] sm:px-2 tabular-nums shrink-0" style={{ color: "#00ff87" }} aria-label={`Placar ${score}`}>
                       {score}
                     </span>
                   ) : (
-                    <span className="text-[20px] text-white/40 px-2">×</span>
+                    <span className="text-[20px] text-white/40 sm:px-2">×</span>
                   )}
-                  <p className="text-[26px] sm:text-[30px] leading-[0.95] flex-1 truncate text-right">{game.away_team}</p>
+                  <p className="text-[26px] sm:text-[30px] leading-[0.95] line-clamp-2 break-words sm:flex-1 sm:line-clamp-1 sm:text-right">{game.away_team}</p>
                 </div>
               ) : (
-                <p className="text-[28px] sm:text-[32px] leading-[0.95] truncate">{game.home_team}</p>
+                <p className="text-[28px] sm:text-[32px] leading-[0.95] line-clamp-2 break-words sm:line-clamp-1">{game.home_team}</p>
               )}
             </div>
 
             {/* Meta */}
             <div className="mt-3 flex items-center gap-2 flex-wrap">
               {game.competition && (
-                <span className="inline-flex items-center gap-1 text-[11.5px] text-white/75 font-medium">
+                <span className="inline-flex items-center gap-1 text-[11.5px] text-white/75 font-medium min-w-0">
                   <span aria-hidden>🏆</span>
-                  <span className="truncate max-w-[180px]">
+                  <span className="line-clamp-2 break-words sm:line-clamp-1 sm:max-w-[180px]">
                     {game.competition}
                     {game.competition_detail ? ` · ${game.competition_detail}` : ""}
                   </span>

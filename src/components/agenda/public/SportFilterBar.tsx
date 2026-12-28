@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import { SPORT_EMOJI, SPORT_LABEL, type SportType } from "@/lib/gameUtils";
+import { useFilterRow } from "./useFilterRow";
 
 export type FilterValue = "all" | "live" | SportType;
 
@@ -17,6 +18,8 @@ interface Props {
   liveCount: number;
   countsBySport: Partial<Record<SportType, number>>;
   sportOrder: SportType[];
+  /** Recalcula o fade das bordas quando a fileira é expandida. */
+  filtersOpen?: boolean;
 }
 
 export const SportFilterBar = ({
@@ -26,7 +29,9 @@ export const SportFilterBar = ({
   liveCount,
   countsBySport,
   sportOrder,
+  filtersOpen,
 }: Props) => {
+  const row = useFilterRow(active, filtersOpen);
   const chips: Chip[] = [
     { value: "all", label: "Todos", emoji: "✨", count: totalCount },
   ];
@@ -44,8 +49,10 @@ export const SportFilterBar = ({
 
   return (
     <div
-      className="-mx-4 px-4 mb-5 overflow-x-auto scrollbar-none"
-      style={{ scrollbarWidth: "none" }}
+      ref={row.ref}
+      onScroll={row.onScroll}
+      className="-mx-4 px-4 overflow-x-auto scrollbar-none"
+      style={row.style}
       role="toolbar"
       aria-label="Filtrar por esporte"
     >

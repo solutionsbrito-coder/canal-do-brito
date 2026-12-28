@@ -116,7 +116,7 @@ export const HighlightsCarousel = ({ highlights }: Props) => {
                 </p>
 
                 {game.competition && (
-                  <p className="text-[11px] text-white/55 mt-1.5 truncate">
+                  <p className="text-[11px] text-white/55 mt-1.5 line-clamp-2 break-words">
                     🏆 {game.competition}
                   </p>
                 )}

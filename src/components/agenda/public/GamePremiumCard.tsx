@@ -119,7 +119,7 @@ export const GamePremiumCard = ({ game, index, showSport = false, showActions = 
           ) : (
             <p className="font-semibold text-[15px] leading-snug text-white">
               <span className="flex items-center gap-2">
-                <span className="truncate flex-1 min-w-0">{game.home_team}</span>
+                <span className="line-clamp-2 break-words flex-1 min-w-0">{game.home_team}</span>
                 {hasScore && (
                   <span className={`shrink-0 tabular-nums text-[15px] font-bold ${live ? "text-[#00ff87]" : "text-white/70"}`} aria-label={`Placar ${game.home_team} ${game.home_score}`}>
                     {game.home_score}
@@ -127,7 +127,7 @@ export const GamePremiumCard = ({ game, index, showSport = false, showActions = 
                 )}
               </span>
               <span className="flex items-center gap-2">
-                <span className="truncate flex-1 min-w-0">
+                <span className="line-clamp-2 break-words flex-1 min-w-0">
                   <span className="text-white/40 text-[12px] mr-1.5">x</span>
                   {game.away_team}
                 </span>
@@ -140,14 +140,14 @@ export const GamePremiumCard = ({ game, index, showSport = false, showActions = 
             </p>
           )}
           {game.competition && (
-            <p className="text-[11.5px] text-white/55 mt-1 truncate">
+            <p className="text-[11.5px] text-white/55 mt-1 line-clamp-2 break-words">
               {game.competition}
               {game.competition_detail ? <span className="text-white/40"> · {game.competition_detail}</span> : null}
             </p>
           )}
           <div className="mt-2">
             {channels.length > 0 ? (
-              <ChannelBadgeList channels={channels} max={2} size="sm" />
+              <ChannelBadgeList channels={channels} max={3} size="sm" />
             ) : (
               <span className="inline-block text-[10px] uppercase tracking-wide text-white/50 px-2 py-1 rounded border border-dashed border-white/15">
                 Canal a confirmar
