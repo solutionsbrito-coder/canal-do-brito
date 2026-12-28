@@ -477,6 +477,14 @@ Kansas City Chiefs x Buffalo Bills
     expect(byText[0].sport_type).toBe("table_tennis");
   });
 
+  it("detecta Six Kings Slam como tênis sem hashtag", () => {
+    const games = parseScheduleText(`Alcaraz x Musetti
+🏆 Six Kings Slam / ⏰ 13h30
+📺 ESPN 2`, "2026-12-28");
+    expect(games).toHaveLength(1);
+    expect(games[0].sport_type).toBe("tennis");
+  });
+
   it("detecta vôlei de praia via emoji 🏖️ e seção", () => {
     const byEmoji = parseScheduleText(`Ana Patrícia/Duda x Nuss/Kloth
 🏖️ Elite16 / ⏰ 11h00

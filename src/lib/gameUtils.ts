@@ -200,7 +200,7 @@ export function detectSportType(competition: string, teamNames?: string): SportT
   if (/\b(nfl|super ?bowl|futebol americano|college football|american football)\b/i.test(c)) return 'american_football';
   // Tênis de mesa ANTES do tênis: a regex /tênis/ pegaria os dois.
   if (/\b(wtt|t[eê]nis de mesa|table tennis)\b/i.test(c)) return 'table_tennis';
-  if (/\b(atp|wta|roland garros|wimbledon|us open|australian open)\b/i.test(c) || /t[eê]nis/i.test(c)) return 'tennis';
+  if (/\b(atp|wta|roland garros|wimbledon|us open|australian open|six kings slam)\b/i.test(c) || /t[eê]nis/i.test(c)) return 'tennis';
   // Motociclismo ANTES do automobilismo (MotoGP etc. colapsavam em f1).
   if (/\b(motogp|moto2|moto3|motovelocidade|motociclismo|motocross|mxgp|superbike|worldsbk)\b/i.test(c)) return 'motorcycle';
   if (/\b(f[oó]rmula[ -]?[1e]|f1|grande pr[eê]mio|automobilismo|indycar|indy nxt|stock car|e-prix|porsche|carrera cup|nascar|copa truck|truck series)\b/i.test(c) || /\bgp\b/i.test(c)) return 'f1';
