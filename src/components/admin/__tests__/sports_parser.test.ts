@@ -444,3 +444,79 @@ PGA Tour — Terceira Rodada
     expect(pga?.competition_detail).toBe("Terceira Rodada");
   });
 });
+
+describe("parseScheduleText - catálogo lote 1+2 (28/12/2026)", () => {
+  it("detecta futebol americano via emoji 🏈", () => {
+    const text = `Kansas City Chiefs x Buffalo Bills
+🏈 NFL / ⏰ 22h15
+📺 ESPN 2`;
+    const games = parseScheduleText(text, "2026-12-28");
+    expect(games).toHaveLength(1);
+    expect(games[0].sport_type).toBe("american_football");
+    expect(games[0].competition).toBe("NFL");
+  });
+
+  it("detecta futebol americano via cabeçalho de seção", () => {
+    const text = `🏈 FUTEBOL AMERICANO
+Kansas City Chiefs x Buffalo Bills
+🏆 NFL / ⏰ 22h15
+📺 ESPN 2`;
+    const games = parseScheduleText(text, "2026-12-28");
+    expect(games).toHaveLength(1);
+    expect(games[0].sport_type).toBe("american_football");
+  });
+
+  it("detecta tênis de mesa via emoji 🏓 e via texto", () => {
+    const byEmoji = parseScheduleText(`Hugo Calderano x Lin Yun-Ju
+🏓 WTT Champions / ⏰ 10h00
+📺 SporTV`, "2026-12-28");
+    expect(byEmoji[0].sport_type).toBe("table_tennis");
+    const byText = parseScheduleText(`Hugo Calderano x Lin Yun-Ju
+🏆 Tênis de Mesa / ⏰ 10h00
+📺 SporTV`, "2026-12-28");
+    expect(byText[0].sport_type).toBe("table_tennis");
+  });
+
+  it("detecta vôlei de praia via emoji 🏖️ e seção", () => {
+    const byEmoji = parseScheduleText(`Ana Patrícia/Duda x Nuss/Kloth
+🏖️ Elite16 / ⏰ 11h00
+📺 SporTV 2`, "2026-12-28");
+    expect(byEmoji[0].sport_type).toBe("beach_volleyball");
+    const bySection = parseScheduleText(`🏖️ VÔLEI DE PRAIA
+Ana Patrícia/Duda x Nuss/Kloth
+🏆 Elite16 / ⏰ 11h00
+📺 SporTV 2`, "2026-12-28");
+    expect(bySection[0].sport_type).toBe("beach_volleyball");
+  });
+
+  it("detecta motociclismo via emoji 🏍️ e seção", () => {
+    const byEmoji = parseScheduleText(`MotoGP — GP da Tailândia (Corrida)
+🏍️ MotoGP / ⏰ 05h00
+📺 ESPN 4`, "2026-12-28");
+    expect(byEmoji[0].sport_type).toBe("motorcycle");
+    const bySection = parseScheduleText(`🏍️ MOTOCICLISMO
+MotoGP — GP da Tailândia (Corrida)
+🏆 MotoGP / ⏰ 05h00
+📺 ESPN 4`, "2026-12-28");
+    expect(bySection[0].sport_type).toBe("motorcycle");
+  });
+
+  it("detecta judô via emoji 🥋", () => {
+    const text = `Brasil x Japão
+🥋 Grand Slam de Judô / ⏰ 09h00
+📺 SporTV`;
+    const games = parseScheduleText(text, "2026-12-28");
+    expect(games).toHaveLength(1);
+    expect(games[0].sport_type).toBe("judo");
+    expect(games[0].competition).toBe("Grand Slam de Judô");
+  });
+
+  it("esporte desconhecido continua caindo no padrão futebol (documentado)", () => {
+    const text = `Brasil x Argentina
+🏆 Pôquer — WSOP / ⏰ 20h00
+📺 ESPN`;
+    const games = parseScheduleText(text, "2026-12-28");
+    expect(games).toHaveLength(1);
+    expect(games[0].sport_type).toBe("football");
+  });
+});

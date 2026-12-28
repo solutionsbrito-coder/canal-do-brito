@@ -28,7 +28,24 @@ export const SPORT_THEME: Record<SportType, SportTheme> = {
   athletics:  { accent: "#fb923c", glow: "251,146,60" },
   gymnastics: { accent: "#f472b6", glow: "244,114,182" },
   esports:    { accent: "#8b5cf6", glow: "139,92,246" },
-
+  american_football: { accent: "#a16207", glow: "161,98,7" },
+  table_tennis: { accent: "#f43f5e", glow: "244,63,94" },
+  beach_volleyball: { accent: "#f59e0b", glow: "245,158,11" },
+  motorcycle: { accent: "#dc2626", glow: "220,38,38" },
+  skate:      { accent: "#84cc16", glow: "132,204,22" },
+  triathlon:  { accent: "#0ea5e9", glow: "14,165,233" },
+  climbing:   { accent: "#a3a380", glow: "163,163,128" },
+  badminton:  { accent: "#34d399", glow: "52,211,153" },
+  taekwondo:  { accent: "#2563eb", glow: "37,99,235" },
+  karate:     { accent: "#b91c1c", glow: "185,28,28" },
+  wrestling:  { accent: "#7c3aed", glow: "124,58,237" },
+  equestrian: { accent: "#92400e", glow: "146,64,14" },
+  rowing:     { accent: "#0891b2", glow: "8,145,178" },
+  canoeing:   { accent: "#059669", glow: "5,150,105" },
+  sailing:    { accent: "#0284c7", glow: "2,132,199" },
+  fencing:    { accent: "#94a3b8", glow: "148,163,184" },
+  archery:    { accent: "#65a30d", glow: "101,163,13" },
+  weightlifting: { accent: "#57534e", glow: "87,83,78" },
 };
 
 export function themeFor(sport: SportType): SportTheme {

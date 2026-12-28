@@ -72,9 +72,9 @@ describe("detectSportType", () => {
     expect(detectSportType("F1 GP")).toBe("f1");
     expect(detectSportType("Grande Prêmio")).toBe("f1");
     expect(detectSportType("Automobilismo")).toBe("f1");
-    expect(detectSportType("MotoGP")).toBe("f1");
-    expect(detectSportType("Moto2")).toBe("f1");
-    expect(detectSportType("Moto3")).toBe("f1");
+    expect(detectSportType("MotoGP")).toBe("motorcycle");
+    expect(detectSportType("Moto2")).toBe("motorcycle");
+    expect(detectSportType("Moto3")).toBe("motorcycle");
     expect(detectSportType("Formula E")).toBe("f1");
     expect(detectSportType("Formula-e")).toBe("f1");
     expect(detectSportType("Stock Car")).toBe("f1");
@@ -456,5 +456,56 @@ describe("sortByEffectiveStart", () => {
     ];
     sortByEffectiveStart(games);
     expect(games[0].game_time).toBe("00:00");
+  });
+});
+
+describe("detectSportType — catálogo lote 1+2 (28/12/2026)", () => {
+  it("detecta futebol americano sem usar NCAA puro", () => {
+    expect(detectSportType("NFL")).toBe("american_football");
+    expect(detectSportType("Super Bowl LX")).toBe("american_football");
+    expect(detectSportType("Futebol Americano")).toBe("american_football");
+    expect(detectSportType("College Football")).toBe("american_football");
+    // NCAA também é basquete universitário: sozinho não classifica.
+    expect(detectSportType("NCAA")).toBe("football");
+  });
+
+  it("tênis de mesa não colapsa em tênis", () => {
+    expect(detectSportType("WTT Champions")).toBe("table_tennis");
+    expect(detectSportType("Tênis de Mesa")).toBe("table_tennis");
+    expect(detectSportType("ATP Finals")).toBe("tennis");
+  });
+
+  it("vôlei de praia não colapsa em vôlei", () => {
+    expect(detectSportType("Elite16")).toBe("beach_volleyball");
+    expect(detectSportType("Beach Pro Tour")).toBe("beach_volleyball");
+    expect(detectSportType("Vôlei de Praia")).toBe("beach_volleyball");
+    expect(detectSportType("Superliga")).toBe("volleyball");
+  });
+
+  it("motociclismo não colapsa em automobilismo", () => {
+    expect(detectSportType("Superbike")).toBe("motorcycle");
+    expect(detectSportType("Motocross")).toBe("motorcycle");
+    expect(detectSportType("Stock Car")).toBe("f1");
+  });
+
+  it("detecta o lote 2", () => {
+    expect(detectSportType("SLS")).toBe("skate");
+    expect(detectSportType("Ironman")).toBe("triathlon");
+    expect(detectSportType("IFSC")).toBe("climbing");
+    expect(detectSportType("BWF")).toBe("badminton");
+    expect(detectSportType("Taekwondo")).toBe("taekwondo");
+    expect(detectSportType("Karatê")).toBe("karate");
+    expect(detectSportType("Wrestling")).toBe("wrestling");
+    expect(detectSportType("Hipismo")).toBe("equestrian");
+    expect(detectSportType("Remo — Mundial")).toBe("rowing");
+    expect(detectSportType("Canoagem")).toBe("canoeing");
+    expect(detectSportType("Vela")).toBe("sailing");
+    expect(detectSportType("Esgrima")).toBe("fencing");
+    expect(detectSportType("Tiro com Arco")).toBe("archery");
+    expect(detectSportType("Levantamento de Peso")).toBe("weightlifting");
+  });
+
+  it("Clube do Remo continua futebol", () => {
+    expect(detectSportType("Brasileirão Série B", "Remo Paysandu")).toBe("football");
   });
 });

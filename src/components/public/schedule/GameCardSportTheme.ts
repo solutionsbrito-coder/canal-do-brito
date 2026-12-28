@@ -48,7 +48,24 @@ export const SPORT_THEME: Record<SportType, SportTheme> = {
   athletics: make("--sport-athletics", "Atletismo"),
   gymnastics: make("--sport-gymnastics", "Ginástica"),
   esports: make("--sport-esports", "eSports"),
-
+  american_football: make("--sport-american-football", "Futebol Americano"),
+  table_tennis: make("--sport-table-tennis", "Tênis de Mesa"),
+  beach_volleyball: make("--sport-beach-volleyball", "Vôlei de Praia"),
+  motorcycle: make("--sport-motorcycle", "Motociclismo"),
+  skate: make("--sport-skate", "Skate"),
+  triathlon: make("--sport-triathlon", "Triatlo"),
+  climbing: make("--sport-climbing", "Escalada"),
+  badminton: make("--sport-badminton", "Badminton"),
+  taekwondo: make("--sport-taekwondo", "Taekwondo"),
+  karate: make("--sport-karate", "Karatê"),
+  wrestling: make("--sport-wrestling", "Wrestling"),
+  equestrian: make("--sport-equestrian", "Hipismo"),
+  rowing: make("--sport-rowing", "Remo"),
+  canoeing: make("--sport-canoeing", "Canoagem"),
+  sailing: make("--sport-sailing", "Vela"),
+  fencing: make("--sport-fencing", "Esgrima"),
+  archery: make("--sport-archery", "Tiro com Arco"),
+  weightlifting: make("--sport-weightlifting", "Levantamento de Peso"),
 };
 
 export const getSportTheme = (sport: SportType): SportTheme =>

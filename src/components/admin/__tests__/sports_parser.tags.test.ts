@@ -49,7 +49,7 @@ describe("tags #esporte", () => {
     expect(bySport("Bubba")?.sport_type).toBe("f1");
     expect(bySport("Santo André")?.sport_type).toBe("futsal");
     expect(bySport("Camp. Mundial")?.sport_type).toBe("athletics");
-    expect(bySport("MotoGP")?.sport_type).toBe("f1");
+    expect(bySport("MotoGP")?.sport_type).toBe("motorcycle");
   });
 
   it("marca a origem como tag", () => {
@@ -64,5 +64,45 @@ describe("tags #esporte", () => {
     }
     expect(bySport("Brasil")?.competition).toBe("Copa Sul-Americana Masc.");
     expect(bySport("Brasil")?.competition_detail).toBe("Semifinal");
+  });
+});
+
+describe("tags #esporte — catálogo lote 1+2 (28/12/2026)", () => {
+  it("reconhece as hashtags do lote 1", () => {
+    expect(parseSportTag("🏈 NFL / ⏰ 22h15 / #futebolamericano")).toBe("american_football");
+    expect(parseSportTag("🏈 NFL / ⏰ 22h15 / #nfl")).toBe("american_football");
+    expect(parseSportTag("🏓 WTT / ⏰ 10h00 / #tenisdemesa")).toBe("table_tennis");
+    expect(parseSportTag("🏖️ Elite16 / ⏰ 10h00 / #voleidepraia")).toBe("beach_volleyball");
+    expect(parseSportTag("🏍️ MotoGP / ⏰ 10h00 / #motogp")).toBe("motorcycle");
+    expect(parseSportTag("🏍️ Moto2 / ⏰ 10h00 / #moto2")).toBe("motorcycle");
+    // #football continua sendo futebol (soccer), nunca futebol americano.
+    expect(parseSportTag("⚽ Premier League / ⏰ 10h00 / #football")).toBe("football");
+  });
+
+  it("reconhece as hashtags do lote 2", () => {
+    const cases: [string, string][] = [
+      ["#skate", "skate"], ["#triatlo", "triathlon"], ["#escalada", "climbing"],
+      ["#badminton", "badminton"], ["#taekwondo", "taekwondo"], ["#karate", "karate"],
+      ["#wrestling", "wrestling"], ["#hipismo", "equestrian"], ["#remo", "rowing"],
+      ["#canoagem", "canoeing"], ["#vela", "sailing"], ["#esgrima", "fencing"],
+      ["#tirocomarco", "archery"], ["#levantamentodepeso", "weightlifting"],
+    ];
+    for (const [tag, sport] of cases) {
+      expect(parseSportTag(`Competição / ⏰ 10h00 / ${tag}`)).toBe(sport);
+    }
+  });
+
+  it("classifica futebol americano pela tag sem vazar a hashtag", () => {
+    const text = `📅 Dia 28/12
+
+Kansas City Chiefs x Buffalo Bills
+🏈 NFL / ⏰ 22h15 / #futebolamericano
+📺 ESPN 2`;
+    const games = parseScheduleText(text, "2026-12-28");
+    expect(games).toHaveLength(1);
+    expect(games[0].sport_type).toBe("american_football");
+    expect(games[0].sportSource).toBe("tag");
+    expect(games[0].competition).toBe("NFL");
+    expect(`${games[0].home_team} ${games[0].away_team}`).not.toContain("#");
   });
 });
