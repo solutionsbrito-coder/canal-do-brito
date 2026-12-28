@@ -65,6 +65,7 @@ describe("detectSportType", () => {
     expect(detectSportType("ATP Finals")).toBe("tennis");
     expect(detectSportType("Roland Garros")).toBe("tennis");
     expect(detectSportType("WTA 1000")).toBe("tennis");
+    expect(detectSportType("Six Kings Slam")).toBe("tennis");
   });
 
   it("detects f1", () => {
