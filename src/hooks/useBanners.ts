@@ -70,6 +70,25 @@ export const SPORT_TO_CATEGORY: Record<string, BannerCategory> = {
   baseball: "baseball",
   rugby: "rugby",
   esports: "esports",
+  // Sem categoria própria no enum de banners: caem na mais próxima.
+  beach_volleyball: "volleyball",
+  motorcycle: "motorsport",
+  american_football: "other_sports",
+  table_tennis: "other_sports",
+  skate: "other_sports",
+  triathlon: "other_sports",
+  climbing: "other_sports",
+  badminton: "other_sports",
+  taekwondo: "other_sports",
+  karate: "other_sports",
+  wrestling: "other_sports",
+  equestrian: "other_sports",
+  rowing: "other_sports",
+  canoeing: "other_sports",
+  sailing: "other_sports",
+  fencing: "other_sports",
+  archery: "other_sports",
+  weightlifting: "other_sports",
 };
 
 

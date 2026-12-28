@@ -94,15 +94,19 @@ TAG DE ESPORTE (#esporte) — OBRIGATÓRIA
 
 A linha 2 SEMPRE termina com " / #esporte". A tag é o que define o esporte no sistema — o emoji é só decoração. Use EXATAMENTE uma destas:
 
-#futebol #futsal #basquete #volei #handebol #tenis
-#f1 #motogp #stockcar #formulae #indycar #nascar #motocross
-#mma #boxe #baseball #rugby #hoquei
+#futebol #futsal #basquete #volei #voleidepraia #handebol #tenis #tenisdemesa
+#futebolamericano #f1 #motogp #stockcar #formulae #indycar #nascar #motocross
+#mma #boxe #judo #taekwondo #karate #wrestling #baseball #rugby #hoquei
 #surfe #ciclismo #golfe #natacao #atletismo #ginastica #esports
+#skate #triatlo #escalada #badminton #hipismo #remo #canoagem #vela
+#esgrima #tirocomarco #levantamentodepeso
 
 Como escolher a tag:
 • Olhe o ÍCONE/COR da coluna de competição da tabela, NÃO o nome da competição.
 • Bola de vôlei em "Copa Sul-Americ. Masc" → #volei (NÃO #futebol).
-• "Nascar O'Reilly", "Stock Car", "Turismo Nacional", "Bagger World Cup", "MotoGP" → automobilismo (#nascar, #stockcar, #turismo→#stockcar, #motogp).
+• "Nascar O'Reilly", "Stock Car", "Turismo Nacional" → automobilismo (#nascar, #stockcar, #turismo→#stockcar). "MotoGP", "Moto2", "Moto3", "Bagger World Cup", motocross → motociclismo (#motogp, #motocross).
+• NFL, Super Bowl, futebol americano universitário → #futebolamericano (NUNCA #futebol).
+• Tênis de mesa (WTT) → #tenisdemesa, não #tenis. Vôlei de praia (Elite16, Beach Pro Tour) → #voleidepraia, não #volei.
 • Luva 🥊: use #mma só em UFC/Bellator/PFL/ONE; qualquer outro card de luta → #boxe.
 • "LNF", "CBFS", "Brasileiro de Futsal" → #futsal (nunca #futebol).
 • Se ficar em dúvida entre dois esportes, use o ícone da tabela como desempate final.
@@ -189,11 +193,13 @@ REGRA DO TÍTULO (1ª linha)
 ═══════════════════════════════════════════
 EMOJIS POR ESPORTE (use no início da linha 2)
 ═══════════════════════════════════════════
-⚽ Futebol   🥅 Futsal   🏀 Basquete   🏐 Vôlei
-🤾 Handebol   🎾 Tênis   🏎️ F1/MotoGP/Stock/F-E/IndyCar/NASCAR
-🥊 MMA/Boxe   ⚾ Baseball   🏉 Rugby
-🏒 Hóquei   🏄 Surfe   🚴 Ciclismo
+⚽ Futebol   🥅 Futsal   🏀 Basquete   🏐 Vôlei   🏖️ Vôlei de Praia
+🤾 Handebol   🎾 Tênis   🏓 Tênis de Mesa   🏈 Futebol Americano
+🏎️ F1/Stock/F-E/IndyCar/NASCAR   🏍️ MotoGP/Moto2/Moto3/Motocross
+🥊 MMA/Boxe   🥋 Judô/Taekwondo/Karatê   🤼 Wrestling   ⚾ Baseball   🏉 Rugby
+🏒 Hóquei   🏄 Surfe   🚴 Ciclismo   🛹 Skate   🏅 Triatlo   🧗 Escalada   🏸 Badminton
 ⛳ Golfe   🏊 Natação   🏃 Atletismo   🤸 Ginástica   🎮 eSports
+🐎 Hipismo   🚣 Remo   🛶 Canoagem   ⛵ Vela   🤺 Esgrima   🏹 Tiro com Arco   🏋️ Levantamento de Peso
 
 ⚠️ O HORÁRIO NUNCA VAI NA LINHA 1. A linha 1 é só o nome do evento/confronto.
 ⚠️ A linha 2 (<emoji> Competição / ⏰ HHhMM / #esporte) é OBRIGATÓRIA em TODO evento,

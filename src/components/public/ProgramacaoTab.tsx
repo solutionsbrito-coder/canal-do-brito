@@ -39,9 +39,16 @@ import { Button } from "@/components/ui/button";
 import { curateHighlights, detectedSport } from "@/components/agenda/public/highlightsCuration";
 
 const SPORT_ORDER: SportType[] = [
-  "football", "basketball", "volleyball", "tennis",
-  "mma", "boxing", "f1", "hockey", "baseball",
-  "rugby", "surf", "cycling", "swimming", "golf",
+  "football", "futsal", "basketball", "volleyball",
+  "beach_volleyball", "tennis", "table_tennis", "american_football",
+  "mma", "boxing", "judo", "taekwondo",
+  "karate", "wrestling", "f1", "motorcycle",
+  "hockey", "baseball", "handball", "rugby",
+  "surf", "cycling", "swimming", "golf",
+  "athletics", "gymnastics", "esports", "skate",
+  "triathlon", "climbing", "badminton", "equestrian",
+  "rowing", "canoeing", "sailing", "fencing",
+  "archery", "weightlifting",
 ];
 
 function groupBySport(games: DailyGame[]): Record<string, DailyGame[]> {

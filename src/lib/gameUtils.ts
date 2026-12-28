@@ -1,4 +1,11 @@
-export type SportType = 'football' | 'futsal' | 'basketball' | 'tennis' | 'f1' | 'mma' | 'volleyball' | 'handball' | 'hockey' | 'baseball' | 'rugby' | 'surf' | 'cycling' | 'boxing' | 'judo' | 'swimming' | 'golf' | 'athletics' | 'gymnastics' | 'esports';
+export type SportType = 'football' | 'futsal' | 'basketball' | 'tennis' | 'f1' | 'mma' | 'volleyball' | 'handball' | 'hockey' | 'baseball' | 'rugby' | 'surf' | 'cycling' | 'boxing' | 'judo' | 'swimming' | 'golf' | 'athletics' | 'gymnastics' | 'esports'
+  // Lote 1 (28/12/2026): esportes que já apareciam na programação mas
+  // caíam no fallback 'football' ou colapsavam em outro esporte.
+  | 'american_football' | 'table_tennis' | 'beach_volleyball' | 'motorcycle'
+  // Lote 2 (28/12/2026): olímpicos e ocasionais.
+  | 'skate' | 'triathlon' | 'climbing' | 'badminton' | 'taekwondo' | 'karate'
+  | 'wrestling' | 'equestrian' | 'rowing' | 'canoeing' | 'sailing' | 'fencing'
+  | 'archery' | 'weightlifting';
 
 /** Realistic duration in minutes per sport (includes halftime, timeouts, stoppages) */
 export const SPORT_DURATION: Record<SportType, number> = {
@@ -22,6 +29,24 @@ export const SPORT_DURATION: Record<SportType, number> = {
   athletics: 180,
   gymnastics: 180,
   esports: 180,
+  american_football: 210,
+  table_tennis: 120,
+  beach_volleyball: 90,
+  motorcycle: 90,
+  skate: 180,
+  triathlon: 240,
+  climbing: 180,
+  badminton: 120,
+  taekwondo: 120,
+  karate: 120,
+  wrestling: 120,
+  equestrian: 180,
+  rowing: 120,
+  canoeing: 120,
+  sailing: 180,
+  fencing: 120,
+  archery: 120,
+  weightlifting: 120,
 };
 
 /** Extra buffer after duration ends to cover delays/overtime */
@@ -49,6 +74,24 @@ export const SPORT_EMOJI: Record<SportType, string> = {
   athletics: '🏃',
   gymnastics: '🤸',
   esports: '🎮',
+  american_football: '🏈',
+  table_tennis: '🏓',
+  beach_volleyball: '🏖️',
+  motorcycle: '🏍️',
+  skate: '🛹',
+  triathlon: '🏅',
+  climbing: '🧗',
+  badminton: '🏸',
+  taekwondo: '🥋',
+  karate: '🥋',
+  wrestling: '🤼',
+  equestrian: '🐎',
+  rowing: '🚣',
+  canoeing: '🛶',
+  sailing: '⛵',
+  fencing: '🤺',
+  archery: '🏹',
+  weightlifting: '🏋️',
 };
 
 /** Sport label map */
@@ -73,6 +116,24 @@ export const SPORT_LABEL: Record<SportType, string> = {
   athletics: 'Atletismo',
   gymnastics: 'Ginástica',
   esports: 'eSports',
+  american_football: 'Futebol Americano',
+  table_tennis: 'Tênis de Mesa',
+  beach_volleyball: 'Vôlei de Praia',
+  motorcycle: 'Motociclismo',
+  skate: 'Skate',
+  triathlon: 'Triatlo',
+  climbing: 'Escalada',
+  badminton: 'Badminton',
+  taekwondo: 'Taekwondo',
+  karate: 'Karatê',
+  wrestling: 'Wrestling',
+  equestrian: 'Hipismo',
+  rowing: 'Remo',
+  canoeing: 'Canoagem',
+  sailing: 'Vela',
+  fencing: 'Esgrima',
+  archery: 'Tiro com Arco',
+  weightlifting: 'Levantamento de Peso',
 };
 
 /** Sports that don't have two adversarial teams (e.g. motorsport).
@@ -80,7 +141,13 @@ export const SPORT_LABEL: Record<SportType, string> = {
  * confrontos 1x1 — incluí-lo gerava o alerta falso "x indevido em
  * evento único" em todo jogo de tênis e sugeria juntar o confronto
  * num título único. */
-const NON_ADVERSARIAL: SportType[] = ['f1', 'mma', 'surf', 'cycling', 'swimming', 'golf', 'athletics', 'gymnastics'];
+const NON_ADVERSARIAL: SportType[] = ['f1', 'mma', 'surf', 'cycling', 'swimming', 'golf', 'athletics', 'gymnastics',
+  // Eventos de etapa/prova (mesma convenção de atletismo/maratona).
+  // Confrontos 1x1 ou por equipes ficam fora, como o tênis: futebol
+  // americano, tênis de mesa, vôlei de praia, badminton, taekwondo,
+  // karatê, wrestling, esgrima e tiro com arco.
+  'motorcycle', 'skate', 'triathlon', 'climbing', 'equestrian', 'rowing',
+  'canoeing', 'sailing', 'weightlifting'];
 export const isNonAdversarial = (st: SportType): boolean => NON_ADVERSARIAL.includes(st);
 
 /** Textual hints that an entry is a single event (no "x" between two sides). */
@@ -129,18 +196,44 @@ export function detectSportType(competition: string, teamNames?: string): SportT
   if (/\b(atletismo|athletics|diamond league|world athletics|maratona|meia.maratona|marathon|revezamento|heptatlo|decatlo|arremesso de peso|salto (?:em )?(?:dist[aâ]ncia|triplo|com vara|em altura))\b/i.test(c) || /\b\d{2,4}\s?m\s?(?:rasos|com barreiras|livres)\b/i.test(c)) return 'athletics';
   if (/\b(e[- ]?sports|esports|cblol|lol|league of legends|cs2|cs:?go|counter[- ]strike|valorant|dota\s?2?|free fire|rainbow six|r6|rocket league|fifa\s?e?sports|overwatch)\b/i.test(c)) return 'esports';
 
+  // Futebol americano: sem "NCAA" puro (também é basquete universitário).
+  if (/\b(nfl|super ?bowl|futebol americano|college football|american football)\b/i.test(c)) return 'american_football';
+  // Tênis de mesa ANTES do tênis: a regex /tênis/ pegaria os dois.
+  if (/\b(wtt|t[eê]nis de mesa|table tennis)\b/i.test(c)) return 'table_tennis';
   if (/\b(atp|wta|roland garros|wimbledon|us open|australian open)\b/i.test(c) || /t[eê]nis/i.test(c)) return 'tennis';
-  if (/\b(f[oó]rmula[ -]?[1e]|f1|grande pr[eê]mio|automobilismo|motogp|moto2|moto3|indycar|indy nxt|stock car|e-prix|superbike|porsche|carrera cup|nascar|copa truck|truck series|motocross|mxgp)\b/i.test(c) || /\bgp\b/i.test(c)) return 'f1';
+  // Motociclismo ANTES do automobilismo (MotoGP etc. colapsavam em f1).
+  if (/\b(motogp|moto2|moto3|motovelocidade|motociclismo|motocross|mxgp|superbike|worldsbk)\b/i.test(c)) return 'motorcycle';
+  if (/\b(f[oó]rmula[ -]?[1e]|f1|grande pr[eê]mio|automobilismo|indycar|indy nxt|stock car|e-prix|porsche|carrera cup|nascar|copa truck|truck series)\b/i.test(c) || /\bgp\b/i.test(c)) return 'f1';
   if (/\b(ufc|bellator|pfl|mma)\b/i.test(c)) return 'mma';
   // Sem \b final: o "ô" de "judô" não é \w em JS, e o \b após ele
   // faria a regex nunca casar "judô".
   if (/\b(jud[oô]|ijf)/i.test(c)) return 'judo';
   if (/\b(box[e]?|wbc|wba|wbo|ibf)\b/i.test(c)) return 'boxing';
-  if (/\b(superliga|beach pro tour|elite16)\b/i.test(c) || /v[oô]lei/i.test(c) || /liga das na[çc][oõ]es.*v[oô]lei/i.test(c)) return 'volleyball';
+  // Vôlei de praia ANTES do vôlei de quadra.
+  if (/\b(beach pro tour|elite16|v[oô]lei de praia|beach volleyball)\b/i.test(c)) return 'beach_volleyball';
+  if (/\b(superliga)\b/i.test(c) || /v[oô]lei/i.test(c) || /liga das na[çc][oõ]es.*v[oô]lei/i.test(c)) return 'volleyball';
   if (/\b(wsl|surf|pipeline|tahiti pro)\b/i.test(c)) return 'surf';
   if (/\b(tour de france|giro|vuelta|ciclismo|cycling|paris.roubaix|uci)\b/i.test(c)) return 'cycling';
   if (/\b(nata[çc][aã]o|swimming|fina|world aquatics)\b/i.test(c)) return 'swimming';
   if (/\b(golf|golfe|pga|masters|augusta|ryder cup|the open|lpga)\b/i.test(c)) return 'golf';
+  // Lote 2 — olímpicos e ocasionais.
+  if (/\b(sls|street league|skate)\b/i.test(c)) return 'skate';
+  if (/\b(wtcs|ironman|triatlo|triathlon)\b/i.test(c)) return 'triathlon';
+  if (/\b(ifsc|escalada|climbing)\b/i.test(c)) return 'climbing';
+  if (/\b(bwf|badminton)\b/i.test(c)) return 'badminton';
+  if (/\btaekwondo\b/i.test(c)) return 'taekwondo';
+  // Sem \b final, mesmo motivo do judô ("ê" não é \w).
+  if (/\bkarat[eê]/i.test(c)) return 'karate';
+  if (/\b(wrestling|luta ol[ií]mpica)\b/i.test(c)) return 'wrestling';
+  if (/\b(hipismo|equestre|equestrian)\b/i.test(c)) return 'equestrian';
+  // "Remo" também é clube de futebol (Clube do Remo): só conta como
+  // esporte quando abre o texto (competição) ou vem qualificado.
+  if (/^\s*remo\b/i.test(c) || /\b(world rowing|remo ol[ií]mpico|regata de remo)\b/i.test(c)) return 'rowing';
+  if (/\b(canoagem|canoa|icf)\b/i.test(c)) return 'canoeing';
+  if (/\b(vela|regata|sailing|world sailing)\b/i.test(c)) return 'sailing';
+  if (/\b(esgrima|fencing)\b/i.test(c)) return 'fencing';
+  if (/\b(tiro com arco|archery|world archery)\b/i.test(c)) return 'archery';
+  if (/\b(levantamento de peso|halterofilismo|lpo|iwf|weightlifting)\b/i.test(c)) return 'weightlifting';
   return 'football';
 }
 
