@@ -419,7 +419,7 @@ export const ChannelBadgeList = React.forwardRef<HTMLDivElement, ChannelBadgeLis
             aria-expanded={false}
             title={hiddenNames}
             className={cn(
-              "inline-flex items-center justify-center min-h-[28px] min-w-[36px] text-[10px] font-bold text-muted-foreground/80 bg-card/40 border border-border/40 rounded-md px-2 py-1",
+              "inline-flex items-center justify-center min-h-[36px] min-w-[44px] text-[10px] font-bold text-muted-foreground/80 bg-card/40 border border-border/40 rounded-md px-2 py-1",
               "hover:text-foreground hover:border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             )}
           >
@@ -434,7 +434,7 @@ export const ChannelBadgeList = React.forwardRef<HTMLDivElement, ChannelBadgeLis
               setExpanded(false);
             }}
             aria-label="Mostrar menos canais"
-            className="inline-flex items-center min-h-[28px] text-[10px] font-semibold text-muted-foreground/60 hover:text-foreground px-1.5"
+            className="inline-flex items-center min-h-[36px] text-[10px] font-semibold text-muted-foreground/60 hover:text-foreground px-1.5"
           >
             menos
           </button>

@@ -137,7 +137,9 @@ const Index = () => {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-background overflow-x-hidden">
+    // overflow-x-clip (não hidden): hidden cria contêiner de rolagem
+    // e quebra o position:sticky da navbar e da barra de filtros.
+    <div className="relative flex min-h-screen flex-col bg-background overflow-x-clip">
       {/* Ambient green blobs */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         <div

@@ -112,6 +112,12 @@ const ProgramacaoTab = () => {
   });
   const [team, setTeam] = useState(() => urlFilters.time);
   const [competition, setCompetition] = useState(() => urlFilters.competicao);
+  // Canais/esportes colapsados atrás do botão "Filtros" no mobile;
+  // abre de início se já houver filtro extra ativo (URL/sessão), para
+  // o usuário ver o que está filtrando. No desktop fica sempre visível.
+  const [filtersOpen, setFiltersOpen] = useState(
+    () => channel !== null || filter !== "all",
+  );
 
   // Analytics simples (sem ranking público)
   const setStatus = useCallback((v: StatusFilter) => {
@@ -651,29 +657,44 @@ const ProgramacaoTab = () => {
             </div>
           </div>
 
-          <ScheduleToolbar
-            search={search}
-            onSearch={setSearch}
-            status={status}
-            onStatus={setStatus}
-            statusCounts={statusCounts}
-            sort={sort}
-            onSort={setSort}
-            channels={channelOptions.map((c) => ({ name: c.name, count: c.count, key: c.key }))}
-            channel={channel}
-            onChannel={setChannel}
-          />
-
-          {(sportsSorted.length > 1 || filter !== "all") && (
-            <SportFilterBar
-              active={filter}
-              onChange={handleSportFilter}
-              totalCount={filtered.length}
-              liveCount={0}
-              countsBySport={countsBySport}
-              sportOrder={sportsSorted}
+          {/* Barra de filtros fixa: busca + status grudam abaixo da
+              navbar (54px) ao rolar; canais/esportes ficam atrás do
+              botão "Filtros" no mobile. Fundo sólido para o conteúdo
+              não vazar por trás. */}
+          <div className="sticky top-[54px] z-40 -mx-4 px-4 md:-mx-6 md:px-6 pt-2 pb-2.5 mb-4 bg-background border-b border-white/[0.06] shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
+            <ScheduleToolbar
+              search={search}
+              onSearch={setSearch}
+              status={status}
+              onStatus={setStatus}
+              statusCounts={statusCounts}
+              sort={sort}
+              onSort={setSort}
+              channels={channelOptions.map((c) => ({ name: c.name, count: c.count, key: c.key }))}
+              channel={channel}
+              onChannel={setChannel}
+              filtersOpen={filtersOpen}
+              onToggleFilters={() => setFiltersOpen((v) => !v)}
+              extraFilterCount={(channel ? 1 : 0) + (filter !== "all" ? 1 : 0)}
             />
-          )}
+
+            {(sportsSorted.length > 1 || filter !== "all") && (
+              <div
+                id="programacao-filtro-esportes"
+                className={`mt-2.5 ${filtersOpen ? "" : "hidden md:block"}`}
+              >
+                <SportFilterBar
+                  active={filter}
+                  onChange={handleSportFilter}
+                  totalCount={filtered.length}
+                  liveCount={0}
+                  countsBySport={countsBySport}
+                  sportOrder={sportsSorted}
+                  filtersOpen={filtersOpen}
+                />
+              </div>
+            )}
+          </div>
 
           {sort === "sport"
             ? visibleSports.map((sport) => (
