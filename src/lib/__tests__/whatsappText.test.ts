@@ -118,3 +118,30 @@ describe("offsetDateStr", () => {
     expect(offsetDateStr("2026-05-31", 2)).toBe("2026-06-02");
   });
 });
+
+describe("buildDayText — dia esportivo e esporte desconhecido", () => {
+  it("00:00 vai por último na seção e ganha (fim do dia)", () => {
+    const txt = buildDayText(
+      [
+        g({ game_time: "00:00:00", home_team: "MeiaNoite" }),
+        g({ game_time: "10:00:00", home_team: "Manha" }),
+        g({ game_time: "23:00:00", home_team: "Noite" }),
+      ],
+      "2026-05-07",
+      "https://x.io",
+    )!;
+    expect(txt.indexOf("Manha")).toBeLessThan(txt.indexOf("Noite"));
+    expect(txt.indexOf("Noite")).toBeLessThan(txt.indexOf("MeiaNoite"));
+    expect(txt).toContain("00:00 (fim do dia)");
+  });
+
+  it("esporte fora do catálogo usa 🏆 e nome cru, não ⚽ Futebol", () => {
+    const txt = buildDayText(
+      [g({ sport_type: "padel", competition: "Circuito de Padel" })],
+      "2026-05-07",
+      "https://x.io",
+    )!;
+    expect(txt).toContain("🏆 *PADEL*");
+    expect(txt).not.toContain("⚽");
+  });
+});

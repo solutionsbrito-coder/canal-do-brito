@@ -3,7 +3,7 @@ import { CalendarDays, Heart, Star, X } from "lucide-react";
 import { useAllDailyGamesRange } from "@/hooks/useDailyGames";
 import { useMeuCanal } from "@/hooks/useMeuCanal";
 import { hasAnyFollow, matchesFollowed } from "@/lib/meuCanal";
-import { getLocalDateString, SPORT_LABEL, belongsToDayView, type SportType } from "@/lib/gameUtils";
+import { getLocalDateString, sportLabelFor, belongsToDayView } from "@/lib/gameUtils";
 import { detectedSport } from "@/components/agenda/public/highlightsCuration";
 import { GamePremiumCard } from "@/components/agenda/public/GamePremiumCard";
 import { GlobalNotificationToggle } from "@/components/public/GlobalNotificationToggle";
@@ -49,7 +49,7 @@ const MeusJogosTab = () => {
         if (t) teams.set(t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(), t);
       }
       const s = detectedSport(g);
-      sports.set(s, SPORT_LABEL[s] ?? s);
+      sports.set(s, sportLabelFor(s));
       if (g.competition) {
         comps.set(
           g.competition.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(),
@@ -73,7 +73,7 @@ const MeusJogosTab = () => {
   const todayGames = myGames.filter((g) => belongsToDayView(g, today));
   const tomorrowGames = myGames.filter((g) => belongsToDayView(g, tomorrow));
 
-  const chip = "inline-flex items-center gap-1 min-h-[36px] px-3 rounded-full text-[11px] font-semibold border transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+  const chip = "inline-flex items-center gap-1 min-h-11 px-3 rounded-full text-xs font-semibold border transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70";
 
   return (
     <div className="mx-auto w-full max-w-[460px] md:max-w-[1100px] px-4 md:px-6 pt-4 pb-6 text-white">
@@ -86,7 +86,7 @@ const MeusJogosTab = () => {
       <p className="text-[13px] text-white/65 mt-1">
         Só o que você segue, neste dispositivo. Sem login, sem conta.
       </p>
-      <p className="text-[11px] text-white/45 mt-1">
+      <p className="text-[11px] text-white/65 mt-1">
         Se trocar de aparelho ou limpar os dados do navegador, os follows somem — basta seguir de novo.
       </p>
 
@@ -106,7 +106,7 @@ const MeusJogosTab = () => {
         <section className="mt-4 space-y-2" aria-label="O que você segue">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[12px] font-bold uppercase tracking-wider text-white/70">Você segue</h2>
-            <Button type="button" variant="ghost" size="sm" onClick={clearAll} className="min-h-11 text-[11px] text-white/60">
+            <Button type="button" variant="ghost" size="sm" onClick={clearAll} className="min-h-11 text-xs text-white/70">
               Limpar tudo
             </Button>
           </div>
@@ -117,8 +117,8 @@ const MeusJogosTab = () => {
               </button>
             ))}
             {prefs.sports.map((s) => (
-              <button key={`s-${s}`} type="button" onClick={() => toggleSport(s)} aria-label={`Deixar de seguir ${SPORT_LABEL[s as SportType] ?? s}`} className={`${chip} bg-primary/15 text-primary border-primary/30`}>
-                <Heart className="h-3 w-3" aria-hidden /> {SPORT_LABEL[s as SportType] ?? s} <X className="h-3 w-3" aria-hidden />
+              <button key={`s-${s}`} type="button" onClick={() => toggleSport(s)} aria-label={`Deixar de seguir ${sportLabelFor(s)}`} className={`${chip} bg-primary/15 text-primary border-primary/30`}>
+                <Heart className="h-3 w-3" aria-hidden /> {sportLabelFor(s)} <X className="h-3 w-3" aria-hidden />
               </button>
             ))}
             {prefs.competitions.map((c) => (
@@ -156,12 +156,12 @@ const MeusJogosTab = () => {
         </section>
       )}
 
-      {gamesQuery.isLoading && <p className="text-white/55 text-sm mt-6">Carregando seus jogos…</p>}
+      {gamesQuery.isLoading && <p className="text-white/70 text-sm mt-6">Carregando seus jogos…</p>}
 
       {!gamesQuery.isLoading && !following && (
         <div className="text-center py-10 px-4 rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.02] mt-6" role="status">
           <p className="text-white/85 text-[15px] font-semibold">Você ainda não segue nada.</p>
-          <p className="text-white/55 text-[12.5px] mt-1">
+          <p className="text-white/70 text-[12.5px] mt-1">
             Toque em um time, esporte ou competição acima — ou no botão “Seguir” de qualquer jogo na
             Programação — e seus jogos aparecem aqui.
           </p>
@@ -170,9 +170,9 @@ const MeusJogosTab = () => {
 
       {!gamesQuery.isLoading && following && myGames.length === 0 && (
         <div className="text-center py-10 px-4 rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.02] mt-6" role="status">
-          <CalendarDays className="w-8 h-8 mx-auto mb-3 text-white/45" aria-hidden />
+          <CalendarDays className="w-8 h-8 mx-auto mb-3 text-white/65" aria-hidden />
           <p className="text-white/85 text-[15px] font-semibold">Nenhum jogo do que você segue hoje ou amanhã.</p>
-          <p className="text-white/55 text-[12.5px] mt-1">Quando entrar um jogo, ele aparece aqui automaticamente.</p>
+          <p className="text-white/70 text-[12.5px] mt-1">Quando entrar um jogo, ele aparece aqui automaticamente.</p>
         </div>
       )}
 

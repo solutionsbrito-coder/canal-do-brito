@@ -6,6 +6,9 @@ interface Props {
   /** Quantidade de jogos amanhã (para o texto do botão). */
   tomorrowCount?: number;
   isToday?: boolean;
+  /** Deslocamento do dia exibido (-1 ontem, 0 hoje, 1 amanhã, >1 futuro). */
+  dayOffset?: number;
+  onSeeToday?: () => void;
 }
 
 const goToMovies = () => {
@@ -16,7 +19,7 @@ const goToMovies = () => {
   }
 };
 
-export const EmptyDayState = ({ onSeeTomorrow, tomorrowCount = 0, isToday = true }: Props) => (
+export const EmptyDayState = ({ onSeeTomorrow, tomorrowCount = 0, isToday = true, dayOffset = 0, onSeeToday }: Props) => (
   <div
     className="text-center py-14 px-4 rounded-2xl border border-white/[0.08] bg-white/[0.03] md:max-w-[560px] md:mx-auto"
     role="status"
@@ -28,12 +31,28 @@ export const EmptyDayState = ({ onSeeTomorrow, tomorrowCount = 0, isToday = true
       <CalendarX2 className="w-6 h-6 text-[#00ff87]" aria-hidden />
     </div>
     <p className="text-white font-semibold text-[16px]">
-      {isToday ? "Nenhuma programação com transmissão confirmada para hoje." : "Nenhuma programação com transmissão confirmada para este dia."}
+      {dayOffset === 1
+        ? "A agenda de amanhã ainda não foi publicada."
+        : dayOffset > 1
+          ? "A agenda deste dia ainda não foi publicada."
+          : dayOffset < 0
+            ? "Nenhum jogo registrado ontem."
+            : "Nenhuma programação com transmissão confirmada para hoje."}
     </p>
-    <p className="text-white/60 text-[13px] mt-1.5 max-w-[320px] mx-auto">
-      Só mostramos jogos com canal confirmado. A agenda é atualizada diariamente — enquanto isso, aproveite os filmes e séries.
+    <p className="text-white/70 text-[13px] mt-1.5 max-w-[320px] mx-auto">
+      {dayOffset >= 1
+        ? "A programação é publicada diariamente. Volte mais tarde ou veja a agenda de hoje."
+        : "Só mostramos jogos com canal confirmado. A agenda é atualizada diariamente — enquanto isso, aproveite os filmes e séries."}
     </p>
     <div className="mt-5 flex flex-col sm:flex-row gap-2 justify-center">
+      {onSeeToday && !isToday && (
+        <button
+          onClick={onSeeToday}
+          className="min-h-11 px-4 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#00ff87] text-[#07080a] text-sm font-bold active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+        >
+          Ver agenda de hoje
+        </button>
+      )}
       {onSeeTomorrow && (
         <button
           onClick={onSeeTomorrow}

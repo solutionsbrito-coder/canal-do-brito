@@ -1,12 +1,18 @@
-import { useState } from "react";
-import { Bell, BellRing, CalendarPlus, Check, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Bell, BellRing, CalendarPlus, Check, MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "sonner";
 import type { DailyGame } from "@/hooks/useDailyGames";
 import { usePushSubscription } from "@/hooks/usePushSubscription";
 import { useRemindedGames } from "@/hooks/useRemindedGames";
 import { useMeuCanal } from "@/hooks/useMeuCanal";
-import { isCompetitionFollowed, isSportFollowed, isTeamFollowed } from "@/lib/meuCanal";
-import { getMinutesUntilStart, isGameCurrentlyLive, SPORT_LABEL, type SportType } from "@/lib/gameUtils";
+import {
+  isCompetitionFollowed,
+  isTeamFollowed,
+  toggleFollowCompetition,
+  toggleFollowTeam,
+  type MeuCanalPrefs,
+} from "@/lib/meuCanal";
+import { getMinutesUntilStart, isGameCurrentlyLive, type SportType } from "@/lib/gameUtils";
 import {
   getLateBellMinutes,
   showLateGameNotification,
@@ -19,6 +25,9 @@ import {
 } from "@/components/public/NotificationPermissionDialogs";
 import { renderGameSharePng } from "@/lib/shareCard";
 import { ShareCardButton } from "@/components/public/ShareCardButton";
+import { loadSegmentEnabled, saveSegmentEnabled, syncSegmentPreferences } from "@/lib/segmentPush";
+import { markInstallEngaged } from "@/lib/installPrompt";
+import { supabase } from "@/integrations/supabase/client";
 
 interface GameActionsProps {
   game: DailyGame;
@@ -64,15 +73,35 @@ export const GameActions = ({ game, showFollow = true }: GameActionsProps) => {
   const {
     addGameReminderWithReason,
     removeGameReminder,
+    subscribeDevice,
     isSupported: pushSupported,
     permission,
     refreshPermission,
     settingsLoading,
   } = usePushSubscription();
   const { reminded, markReminded, unmarkReminded } = useRemindedGames();
-  const { prefs, toggleTeam, toggleSport, toggleCompetition } = useMeuCanal();
+  const { prefs, toggleTeam, toggleCompetition } = useMeuCanal();
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<NotificationDialogKind | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Menu ⋯ fecha ao tocar fora ou apertar Esc.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   const sport = detectedSport(game);
   const minutesUntil = getMinutesUntilStart(game.game_time, game.date);
@@ -140,6 +169,7 @@ export const GameActions = ({ game, showFollow = true }: GameActionsProps) => {
       const result = await addGameReminderWithReason(game.id);
       if (result.ok) {
         markReminded(game.id);
+        markInstallEngaged();
         toast.success("Você será avisado 15 min antes!");
       } else if (result.reason === "permission-denied") {
         setDialog("help-denied");
@@ -210,29 +240,96 @@ export const GameActions = ({ game, showFollow = true }: GameActionsProps) => {
     // Ainda "denied": o diálogo fica aberto com o passo a passo.
   };
 
-  const followTargets: { label: string; followed: boolean; toggle: () => void }[] = [];
+  // Seguir esporte saiu do card (repetia em todo jogo): fica no
+  // cabeçalho da seção do esporte. Aqui seguem time e competição.
+  type FollowTarget = {
+    label: string;
+    followed: boolean;
+    nextPrefs: MeuCanalPrefs;
+    toggle: () => void;
+  };
+  const followTargets: FollowTarget[] = [];
   if (showFollow) {
-    const homeFollowed = isTeamFollowed(prefs, game.home_team);
-    followTargets.push({ label: game.home_team, followed: homeFollowed, toggle: () => toggleTeam(game.home_team) });
-    if (game.away_team && game.away_team !== game.home_team) {
-      const awayFollowed = isTeamFollowed(prefs, game.away_team);
-      followTargets.push({ label: game.away_team, followed: awayFollowed, toggle: () => toggleTeam(game.away_team) });
-    }
-    const sportFollowed = isSportFollowed(prefs, sport);
     followTargets.push({
-      label: SPORT_LABEL[sport] ?? sport,
-      followed: sportFollowed,
-      toggle: () => toggleSport(sport),
+      label: game.home_team,
+      followed: isTeamFollowed(prefs, game.home_team),
+      nextPrefs: toggleFollowTeam(prefs, game.home_team),
+      toggle: () => toggleTeam(game.home_team),
     });
+    if (game.away_team && game.away_team !== game.home_team) {
+      followTargets.push({
+        label: game.away_team,
+        followed: isTeamFollowed(prefs, game.away_team),
+        nextPrefs: toggleFollowTeam(prefs, game.away_team),
+        toggle: () => toggleTeam(game.away_team),
+      });
+    }
     if (game.competition) {
-      const compFollowed = isCompetitionFollowed(prefs, game.competition);
       followTargets.push({
         label: game.competition,
-        followed: compFollowed,
+        followed: isCompetitionFollowed(prefs, game.competition),
+        nextPrefs: toggleFollowCompetition(prefs, game.competition),
         toggle: () => toggleCompetition(game.competition),
       });
     }
   }
+
+  // Seguir ⇒ aviso: ao seguir algo novo com o aviso automático
+  // desligado, oferece ativar na hora (opt-in claro, fácil de
+  // desligar no Meu Canal). Com o aviso já ligado, o sync do
+  // useMeuCanal atualiza o segmento sozinho.
+  const enableSegment = async (nextPrefs: MeuCanalPrefs) => {
+    const result = await subscribeDevice();
+    if (!result.ok) {
+      toast.error(
+        result.reason === "permission-denied"
+          ? "Permissão negada — libere nas configurações do site para usar o aviso automático."
+          : "Não foi possível ativar o aviso automático.",
+      );
+      return;
+    }
+    saveSegmentEnabled(true);
+    markInstallEngaged();
+    // A inscrição pode ainda não estar no estado; busca a atual.
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await syncSegmentPreferences(sub.endpoint, nextPrefs, true, {
+          upsertPreferences: async (args) => {
+            await supabase.rpc("upsert_push_preferences", {
+              _endpoint: args.endpoint,
+              _teams: args.teams,
+              _sports: args.sports,
+              _competitions: args.competitions,
+              _enabled: args.enabled,
+            });
+          },
+        });
+      }
+    } catch {
+      // Best-effort: o sync do Meu Canal reconcilia na próxima abertura.
+    }
+    toast.success("Aviso automático ativado — 15 min antes dos jogos do que você segue.");
+  };
+
+  const handleFollow = (target: FollowTarget) => {
+    const wasFollowed = target.followed;
+    target.toggle();
+    setMenuOpen(false);
+    if (!wasFollowed && !loadSegmentEnabled()) {
+      toast(`Seguindo ${target.label}`, {
+        description: "Quer aviso 15 min antes dos jogos? Sem sino em cada jogo.",
+        action: {
+          label: "Ativar aviso",
+          onClick: () => void enableSegment(target.nextPrefs),
+        },
+      });
+    }
+  };
+
+  const menuItemClass =
+    "flex w-full min-h-11 items-center gap-2 rounded-lg px-3 text-left text-[13px] font-semibold text-white/85 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60";
 
   return (
     <div className="mt-2.5 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -243,67 +340,96 @@ export const GameActions = ({ game, showFollow = true }: GameActionsProps) => {
           disabled={busy || settingsLoading}
           aria-label={busy ? "Verificando lembrete" : isReminded ? `Remover lembrete de ${game.home_team}` : `Me avise 15 min antes de ${game.home_team}`}
           aria-pressed={isReminded}
-          className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-[11px] font-bold transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
+          className={`inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-bold transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
             isReminded
               ? "bg-[#00ff87]/20 text-[#00ff87] border border-[#00ff87]/40"
               : "bg-white/[0.06] text-white/80 border border-white/10 hover:bg-white/10"
           }`}
         >
-          {isReminded ? <BellRing className="h-3.5 w-3.5" aria-hidden /> : <Bell className="h-3.5 w-3.5" aria-hidden />}
+          {isReminded ? <BellRing className="h-4 w-4" aria-hidden /> : <Bell className="h-4 w-4" aria-hidden />}
           {/* C5 — enquanto o RPC (ou o aviso tardio local) não retorna,
               o sino mostra "Verificando..." em vez de acender na hora:
               acender antes da confirmação seria o "sucesso falso". */}
           {busy ? "Verificando..." : isReminded ? "Lembrete ativo" : settingsLoading ? "Carregando..." : "Me avise 15 min antes"}
         </button>
       )}
-      {(upcoming || live) && (
-        <ShareCardButton
-          label="Compartilhar como imagem"
-          filename={`canal-do-brito-${game.id}.png`}
-          render={() =>
-            renderGameSharePng({
-              home_team: game.home_team,
-              away_team: game.away_team || null,
-              date: game.date,
-              game_time: game.game_time,
-              competition: game.competition,
-              channelsText: (game.channels ?? []).join(" • "),
-            })
-          }
-        />
-      )}
-      {upcoming && (
+
+      {/* Ações secundárias no menu ⋯: a fileira inteira em todo card
+          pesava numa lista de 60 jogos. O sino (ação de valor) fica
+          visível; agenda, imagem e seguir vão para o menu. */}
+      <div className="relative" ref={menuRef}>
         <button
           type="button"
-          onClick={() => downloadGameIcs(game)}
-          aria-label={`Adicionar ${game.home_team} à agenda`}
-          className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-[11px] font-bold bg-white/[0.06] text-white/80 border border-white/10 hover:bg-white/10 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          aria-label={`Mais ações para ${game.home_team}`}
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-white/80 transition hover:bg-white/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
         >
-          <CalendarPlus className="h-3.5 w-3.5" aria-hidden />
-          Adicionar à agenda
+          <MoreHorizontal className="h-5 w-5" aria-hidden />
         </button>
-      )}
-      {followTargets.map((t) => (
-        <button
-          key={t.label}
-          type="button"
-          onClick={t.toggle}
-          aria-label={`${t.followed ? "Deixar de seguir" : "Seguir"} ${t.label}`}
-          aria-pressed={t.followed}
-          title={t.followed ? `Você segue ${t.label} neste dispositivo` : `Seguir ${t.label} neste dispositivo`}
-          className={`inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-full text-[11px] font-semibold transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
-            t.followed
-              ? "bg-primary/15 text-primary border border-primary/30"
-              : "text-white/60 border border-white/10 hover:text-white/85 hover:bg-white/5"
-          }`}
-        >
-          {t.followed ? <Check className="h-3 w-3 shrink-0" aria-hidden /> : <Plus className="h-3 w-3 shrink-0" aria-hidden />}
-          {/* Texto completo "Seguir X" (não só "X") para não duplicar o
-              nome do time já exibido no corpo do card. */}
-          <span className="max-w-[160px] truncate">{t.followed ? "Seguindo" : "Seguir"} {t.label}</span>
-        </button>
-      ))}
-      {!upcoming && !showFollow && null}
+        {menuOpen && (
+          <div
+            role="menu"
+            aria-label={`Ações para ${game.home_team}`}
+            className="absolute bottom-full right-0 z-30 mb-1.5 w-[240px] rounded-xl border border-white/12 bg-[#101216] p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)]"
+          >
+            {upcoming && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  downloadGameIcs(game);
+                  setMenuOpen(false);
+                }}
+                aria-label={`Adicionar ${game.home_team} à agenda`}
+                className={menuItemClass}
+              >
+                <CalendarPlus className="h-4 w-4 shrink-0" aria-hidden />
+                Adicionar à agenda
+              </button>
+            )}
+            {(upcoming || live) && (
+              <ShareCardButton
+                label="Compartilhar como imagem"
+                filename={`canal-do-brito-${game.id}.png`}
+                className={menuItemClass}
+                render={() =>
+                  renderGameSharePng({
+                    home_team: game.home_team,
+                    away_team: game.away_team || null,
+                    date: game.date,
+                    game_time: game.game_time,
+                    competition: game.competition,
+                    channelsText: (game.channels ?? []).join(" • "),
+                  })
+                }
+              />
+            )}
+            {followTargets.map((target) => (
+              <button
+                key={target.label}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={target.followed}
+                onClick={() => handleFollow(target)}
+                aria-label={`${target.followed ? "Deixar de seguir" : "Seguir"} ${target.label}`}
+                title={target.followed ? `Você segue ${target.label} neste dispositivo` : `Seguir ${target.label} neste dispositivo`}
+                className={menuItemClass}
+              >
+                {target.followed ? (
+                  <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                ) : (
+                  <Plus className="h-4 w-4 shrink-0" aria-hidden />
+                )}
+                <span className="min-w-0 truncate">
+                  {target.followed ? "Seguindo" : "Seguir"} {target.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       <NotificationPermissionDialogs
         dialog={dialog}

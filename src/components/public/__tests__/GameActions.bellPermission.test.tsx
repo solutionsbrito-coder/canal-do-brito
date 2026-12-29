@@ -24,6 +24,7 @@ const { mockPush, mockReminded, mockToast, mockDownloadIcs, mockMinutes, mockSho
   mockPush.refreshPermission = vi.fn(() => mockPush.permission);
   mockPush.addGameReminderWithReason = vi.fn(async () => ({ ok: true as const }));
   mockPush.removeGameReminder = vi.fn(async () => true);
+  (mockPush as { subscribeDevice?: unknown }).subscribeDevice = vi.fn(async () => ({ ok: true }));
   // Minutos até o jogo, controláveis por teste (padrão: fluxo normal).
   const mockMinutes = { value: 60 };
   const mockShowNotification = vi.fn(async () => undefined);
@@ -36,11 +37,11 @@ const { mockPush, mockReminded, mockToast, mockDownloadIcs, mockMinutes, mockSho
       markReminded: vi.fn(),
       unmarkReminded: vi.fn(),
     },
-    mockToast: {
+    mockToast: Object.assign(vi.fn(), {
       success: vi.fn(),
       error: vi.fn(),
       info: vi.fn(),
-    },
+    }),
     mockDownloadIcs: vi.fn(),
   };
 });
@@ -66,6 +67,22 @@ vi.mock("@/lib/meuCanal", () => ({
   isTeamFollowed: () => false,
   isSportFollowed: () => false,
   isCompetitionFollowed: () => false,
+  toggleFollowTeam: (prefs: unknown) => prefs,
+  toggleFollowCompetition: (prefs: unknown) => prefs,
+}));
+
+vi.mock("@/lib/segmentPush", () => ({
+  loadSegmentEnabled: () => false,
+  saveSegmentEnabled: vi.fn(),
+  syncSegmentPreferences: vi.fn(async () => undefined),
+}));
+
+vi.mock("@/lib/installPrompt", () => ({
+  markInstallEngaged: vi.fn(),
+}));
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: { rpc: vi.fn(async () => ({ error: null })) },
 }));
 
 vi.mock("@/lib/gameUtils", () => ({
@@ -317,6 +334,7 @@ describe("GameActions — ajuda de permissão do sino", () => {
   it("A3: remover com confirmação do banco desmarca e avisa", async () => {
     mockPush.permission = "granted";
     mockPush.removeGameReminder = vi.fn(async () => true);
+  (mockPush as { subscribeDevice?: unknown }).subscribeDevice = vi.fn(async () => ({ ok: true }));
     mockReminded.reminded = new Set<string>(["g1"]);
     render(<GameActions game={game} />);
     const bell = screen.getByRole("button", { name: /Remover lembrete de Teste A/ });

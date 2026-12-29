@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { DailyGame } from "@/hooks/useDailyGames";
 import { ChannelBadge } from "@/components/public/ChannelBadge";
-import { SPORT_EMOJI, SPORT_LABEL, type SportType, getElapsedMinutes, formatScore } from "@/lib/gameUtils";
+import { sportEmojiFor, sportLabelFor, type SportType, getElapsedMinutes, formatScore } from "@/lib/gameUtils";
 import { detectedSport } from "./highlightsCuration";
 import { themeFor } from "./gamePremiumTheme";
 
@@ -63,7 +63,7 @@ export const LiveHeroCard = ({ games }: Props) => {
   const sport = detectedSport(game);
   const theme = themeFor(sport);
   const isVs = !!game.away_team;
-  const elapsed = getElapsedMinutes(game.game_time, game.date, sport);
+  const elapsed = getElapsedMinutes(game.game_time, game.date, sport as SportType);
   const score = formatScore(game);
 
   const goPrev = () => {
@@ -126,13 +126,13 @@ export const LiveHeroCard = ({ games }: Props) => {
                 transform: "rotate(-12deg)",
               }}
             >
-              {SPORT_EMOJI[sport] ?? "🏆"}
+              {sportEmojiFor(sport)}
             </span>
 
             {/* Top row: badge AO VIVO + sport + contador */}
             <div className="flex items-center justify-between mb-3 gap-2">
               <span
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-black uppercase tracking-[0.14em]"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-black uppercase tracking-[0.14em]"
                 style={{ background: "#ff3b3b", color: "#0a0000" }}
                 aria-label={elapsed !== null ? `Ao vivo, ${elapsed} minutos` : "Ao vivo"}
               >
@@ -147,13 +147,13 @@ export const LiveHeroCard = ({ games }: Props) => {
                 ) : null}
               </span>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-white/60 font-medium flex items-center gap-1">
-                  <span>{SPORT_EMOJI[sport] ?? "🏆"}</span>
-                  <span>{SPORT_LABEL[sport] ?? sport}</span>
+                <span className="text-[12px] text-white/60 font-medium flex items-center gap-1">
+                  <span>{sportEmojiFor(sport)}</span>
+                  <span>{sportLabelFor(sport)}</span>
                 </span>
                 {hasMany && (
                   <span
-                    className="text-[10.5px] font-bold tabular-nums px-2 py-0.5 rounded-full"
+                    className="text-[12px] font-bold tabular-nums px-2 py-0.5 rounded-full"
                     style={{
                       background: "rgba(255,255,255,0.08)",
                       color: "rgba(255,255,255,0.85)",
@@ -177,7 +177,7 @@ export const LiveHeroCard = ({ games }: Props) => {
                       {score}
                     </span>
                   ) : (
-                    <span className="text-[20px] text-white/40 sm:px-2">×</span>
+                    <span className="text-[20px] text-white/65 sm:px-2">×</span>
                   )}
                   <p className="text-[26px] sm:text-[30px] leading-[0.95] line-clamp-2 break-words sm:flex-1 sm:line-clamp-1 sm:text-right">{game.away_team}</p>
                 </div>
@@ -189,7 +189,7 @@ export const LiveHeroCard = ({ games }: Props) => {
             {/* Meta */}
             <div className="mt-3 flex items-center gap-2 flex-wrap">
               {game.competition && (
-                <span className="inline-flex items-center gap-1 text-[11.5px] text-white/75 font-medium min-w-0">
+                <span className="inline-flex items-center gap-1 text-[12.5px] text-white/75 font-medium min-w-0">
                   <span aria-hidden>🏆</span>
                   <span className="line-clamp-2 break-words sm:line-clamp-1 sm:max-w-[180px]">
                     {game.competition}
@@ -235,7 +235,7 @@ export const LiveHeroCard = ({ games }: Props) => {
               type="button"
               onClick={goPrev}
               aria-label="Jogo anterior"
-              className="w-9 h-9 rounded-full flex items-center justify-center border transition active:scale-90 hover:bg-white/10"
+              className="min-h-11 min-w-11 rounded-full flex items-center justify-center border transition active:scale-90 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               style={{
                 background: "rgba(255,255,255,0.05)",
                 borderColor: "rgba(255,255,255,0.12)",
@@ -265,7 +265,7 @@ export const LiveHeroCard = ({ games }: Props) => {
               type="button"
               onClick={goNext}
               aria-label="Próximo jogo"
-              className="w-9 h-9 rounded-full flex items-center justify-center border transition active:scale-90 hover:bg-white/10"
+              className="min-h-11 min-w-11 rounded-full flex items-center justify-center border transition active:scale-90 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               style={{
                 background: "rgba(255,255,255,0.05)",
                 borderColor: "rgba(255,255,255,0.12)",

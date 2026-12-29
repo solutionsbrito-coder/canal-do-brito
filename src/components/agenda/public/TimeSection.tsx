@@ -9,6 +9,8 @@ interface Props {
   games: DailyGame[];
   /** Status calculado por jogo (quando ausente, agrupa por período do dia). */
   statusById?: Map<string, GameStatus>;
+  /** Ações nos cards (ontem é só leitura). */
+  showActions?: boolean;
 }
 
 type Group = { key: string; label: string; emoji: string; hint?: string; games: DailyGame[] };
@@ -35,7 +37,7 @@ function bucketOf(g: DailyGame, status: GameStatus): { key: string; label: strin
 const BUCKET_ORDER = ["now", "next", "later", "ended"];
 
 /** Lista cronológica: ao vivo primeiro, depois do mais próximo ao mais distante. */
-export const TimeSection = ({ games, statusById }: Props) => {
+export const TimeSection = ({ games, statusById, showActions = true }: Props) => {
   const groups = useMemo(() => {
     const out: Group[] = [];
     for (const g of games) {
@@ -74,12 +76,12 @@ export const TimeSection = ({ games, statusById }: Props) => {
             count={grp.games.length}
             hint={grp.hint}
             labelClassName={
-              grp.key === "now" ? "text-[#ff3b3b]" : grp.key === "ended" ? "text-white/60" : "text-white"
+              grp.key === "now" ? "text-[#ff3b3b]" : grp.key === "ended" ? "text-white/70" : "text-white"
             }
           />
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
             {grp.games.map((g, i) => (
-              <GamePremiumCard key={g.id} game={g} index={i} showSport showActions />
+              <GamePremiumCard key={g.id} game={g} index={i} showSport showActions={showActions} />
             ))}
           </div>
         </section>

@@ -1,8 +1,8 @@
 import { motion } from "framer-motion";
-import { SPORT_EMOJI, SPORT_LABEL, type SportType } from "@/lib/gameUtils";
+import { sportEmojiFor, sportLabelFor } from "@/lib/gameUtils";
 import { useFilterRow } from "./useFilterRow";
 
-export type FilterValue = "all" | "live" | SportType;
+export type FilterValue = "all" | "live" | string;
 
 interface Chip {
   value: FilterValue;
@@ -16,8 +16,8 @@ interface Props {
   onChange: (v: FilterValue) => void;
   totalCount: number;
   liveCount: number;
-  countsBySport: Partial<Record<SportType, number>>;
-  sportOrder: SportType[];
+  countsBySport: Record<string, number>;
+  sportOrder: string[];
   /** Recalcula o fade das bordas quando a fileira é expandida. */
   filtersOpen?: boolean;
 }
@@ -41,8 +41,8 @@ export const SportFilterBar = ({
   for (const s of sportOrder) {
     chips.push({
       value: s,
-      label: SPORT_LABEL[s] ?? s,
-      emoji: SPORT_EMOJI[s] ?? "🏆",
+      label: sportLabelFor(s),
+      emoji: sportEmojiFor(s),
       count: countsBySport[s] ?? 0,
     });
   }
@@ -87,10 +87,10 @@ export const SportFilterBar = ({
                   transition={{ type: "spring", stiffness: 380, damping: 32 }}
                 />
               )}
-              <span className="relative">{c.emoji}</span>
+              <span className="relative" aria-hidden>{c.emoji}</span>
               <span className="relative whitespace-nowrap">{c.label}</span>
               <span
-                className="relative text-[10.5px] px-1.5 rounded-full font-bold"
+                className="relative text-xs px-1.5 rounded-full font-bold"
                 style={{
                   background: isActive ? "rgba(7,8,10,0.18)" : "rgba(255,255,255,0.10)",
                   color: isActive ? "#07080a" : "#fff",

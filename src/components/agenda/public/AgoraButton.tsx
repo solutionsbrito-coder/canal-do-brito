@@ -3,6 +3,9 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 
 export type AgoraDirection = "up" | "down" | null;
 
+/** Acima da BottomNav fixa (~60px) + respiro, respeitando safe-area. */
+export const AGORA_BUTTON_BOTTOM = "calc(env(safe-area-inset-bottom) + 76px)";
+
 /**
  * Decide se o botão "Agora" aparece e para onde aponta, a partir da
  * posição da seção alvo (ao vivo/próximos) na viewport:
@@ -85,8 +88,10 @@ export const AgoraButton = ({ enabled }: Props) => {
           ? "Voltar para os jogos ao vivo"
           : "Ir para os jogos ao vivo"
       }
+      // bottom acima da BottomNav fixa (~60px + safe-area): com 16px
+      // o botão cobria a navegação inferior no celular.
       className="fixed right-4 z-50 flex min-h-11 items-center gap-1.5 rounded-full bg-[#ff3b3b] px-4 text-sm font-bold text-white shadow-[0_8px_24px_rgba(0,0,0,0.45)] active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
-      style={{ bottom: "calc(env(safe-area-inset-bottom) + 16px)" }}
+      style={{ bottom: AGORA_BUTTON_BOTTOM }}
     >
       <span aria-hidden>🔴</span>
       Agora

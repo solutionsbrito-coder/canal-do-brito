@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { AgoraButton, agoraButtonDirection } from "../AgoraButton";
+import { AgoraButton, agoraButtonDirection, AGORA_BUTTON_BOTTOM } from "../AgoraButton";
 import { SectionHeader } from "../SectionHeader";
 
 describe("agoraButtonDirection", () => {
@@ -51,5 +51,28 @@ describe("SectionHeader", () => {
     expect(header!.className).toContain("bg-background");
     expect(header!.textContent).toContain("Agora");
     expect(header!.textContent).toContain("3 jogos");
+  });
+});
+
+describe("AgoraButton (posição)", () => {
+  it("fica acima da BottomNav fixa (bottom safe-area + 76px)", async () => {
+    Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
+    render(
+      <>
+        <section
+          data-agora-target="now"
+          ref={(el) => {
+            if (el) {
+              el.getBoundingClientRect = () =>
+                ({ top: -600, bottom: -100 }) as DOMRect;
+            }
+          }}
+        />
+        <AgoraButton enabled />
+      </>,
+    );
+    const button = await screen.findByRole("button", { name: /jogos ao vivo/i });
+    expect(button).toBeInTheDocument();
+    expect(AGORA_BUTTON_BOTTOM).toContain("76px");
   });
 });

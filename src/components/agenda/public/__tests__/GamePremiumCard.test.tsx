@@ -68,3 +68,22 @@ describe("GamePremiumCard (mobile)", () => {
     expect(more.className).toContain("min-h-[36px]");
   });
 });
+
+describe("GamePremiumCard (dia esportivo e esporte desconhecido)", () => {
+  it("jogo das 00:00 ganha selo fim do dia", () => {
+    render(<GamePremiumCard game={{ ...game, game_time: "00:00" }} index={0} />);
+    expect(screen.getByText("fim do dia")).toBeInTheDocument();
+  });
+
+  it("esporte fora do catálogo mostra nome cru, não Futebol", () => {
+    render(
+      <GamePremiumCard
+        game={{ ...game, sport_type: "padel", competition: "Circuito de Padel" }}
+        index={0}
+        showSport
+      />,
+    );
+    expect(screen.getAllByText(/Padel/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Futebol/)).toBeNull();
+  });
+});

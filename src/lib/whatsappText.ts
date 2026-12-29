@@ -1,9 +1,11 @@
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
-  SPORT_EMOJI,
-  SPORT_LABEL,
-  type SportType,
+  sportEmojiFor,
+  sportLabelFor,
+  isKnownSportType,
+  isDawnGame,
+  sortByEffectiveStart,
   midnightInSaoPaulo,
   detectSportType,
 } from "@/lib/gameUtils";
@@ -35,9 +37,14 @@ export function buildDayText(
 
   const bySport: Record<string, DailyGame[]> = {};
   filtered.forEach((g) => {
-    const saved = g.sport_type || "football";
+    const saved = (g.sport_type || "").trim();
     const detected = detectSportType(`${g.competition} ${g.home_team} ${g.away_team}`);
-    const key = detected !== "football" ? detected : saved;
+    const key =
+      saved && !isKnownSportType(saved)
+        ? saved
+        : detected !== "football"
+          ? detected
+          : saved || "football";
     if (!bySport[key]) bySport[key] = [];
     bySport[key].push(g);
   });
@@ -62,17 +69,17 @@ export function buildDayText(
 
   for (const sport of sortedSports) {
     const sportGames = bySport[sport];
-    const emoji = SPORT_EMOJI[sport as SportType] ?? "⚽";
-    const label = SPORT_LABEL[sport as SportType] ?? sport.toUpperCase();
+    const emoji = sportEmojiFor(sport);
+    const label = sportLabelFor(sport);
     lines.push(`${emoji} *${label.toUpperCase()}*`);
 
-    const sorted = [...sportGames].sort((a, b) => a.game_time.localeCompare(b.game_time));
+    const sorted = sortByEffectiveStart(sportGames);
     for (const g of sorted) {
       const time = g.game_time.slice(0, 5);
       const home = escapeWppMarkdown(g.home_team);
       const away = escapeWppMarkdown(g.away_team);
       const teams = away ? `${home} x ${away}` : home;
-      lines.push(`${time} — ${teams}`);
+      lines.push(`${time}${isDawnGame(g.game_time) ? " (fim do dia)" : ""} — ${teams}`);
 
       const details: string[] = [];
       if (g.competition) {
@@ -128,15 +135,20 @@ export function buildShareMessage(
   if (total > 0) {
     const bySport: Record<string, number> = {};
     filtered.forEach((g) => {
-      const saved = g.sport_type || "football";
+      const saved = (g.sport_type || "").trim();
       const detected = detectSportType(`${g.competition} ${g.home_team} ${g.away_team}`);
-      const key = detected !== "football" ? detected : saved;
+      const key =
+        saved && !isKnownSportType(saved)
+          ? saved
+          : detected !== "football"
+            ? detected
+            : saved || "football";
       bySport[key] = (bySport[key] ?? 0) + 1;
     });
     const top = Object.entries(bySport)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6)
-      .map(([s, n]) => `${SPORT_EMOJI[s as SportType] ?? "🏆"} ${n} ${SPORT_LABEL[s as SportType] ?? s}`)
+      .map(([s, n]) => `${sportEmojiFor(s)} ${n} ${sportLabelFor(s)}`)
       .join("  ");
     lines.push("");
     lines.push(top);

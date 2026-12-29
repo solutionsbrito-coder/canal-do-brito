@@ -2,18 +2,29 @@ import { useMemo, useState, useEffect, useCallback, useRef, type CSSProperties }
 import { useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { ChevronLeft, ChevronRight, Radio, Clock, SearchX, RefreshCw, AlertCircle } from "lucide-react";
+import { Radio, Clock, SearchX, RefreshCw, AlertCircle, Share2, Star } from "lucide-react";
 import { PremiumCTA } from "@/components/public/cinema/PremiumCTA";
 import { useAllDailyGamesRange, type DailyGame } from "@/hooks/useDailyGames";
 import { useRealtimeDailyGames } from "@/hooks/useRealtimeDailyGames";
 import {
-  type SportType,
-  SPORT_LABEL,
+  sportLabelFor,
+  sortByEffectiveStart,
   getLocalDateString,
   getGameStatus,
   belongsToDayView,
   midnightInSaoPaulo,
 } from "@/lib/gameUtils";
+import { groupGamesBySport } from "@/lib/agendaGrouping";
+import { matchesTeamNickname } from "@/lib/teamNicknames";
+import {
+  agendaTitleFor,
+  allowedScheduleDates,
+  isAllowedScheduleDate,
+  visibleDayNavItems,
+} from "@/lib/dayNav";
+import { useMeuCanal } from "@/hooks/useMeuCanal";
+import { hasAnyFollow, matchesFollowed } from "@/lib/meuCanal";
+import { buildDayText, safeCopy } from "@/lib/whatsappText";
 import { gameKey } from "@/lib/dedup";
 import { offsetDateStr } from "@/lib/whatsappText";
 import { isValidDateParam } from "@/lib/agendaRedirect";
@@ -40,7 +51,7 @@ import { AgendaSkeleton } from "@/components/agenda/public/AgendaSkeleton";
 import { Button } from "@/components/ui/button";
 import { curateHighlights, detectedSport } from "@/components/agenda/public/highlightsCuration";
 
-const SPORT_ORDER: SportType[] = [
+const SPORT_ORDER: string[] = [
   "football", "futsal", "basketball", "volleyball",
   "beach_volleyball", "tennis", "table_tennis", "american_football",
   "mma", "boxing", "judo", "taekwondo",
@@ -52,19 +63,6 @@ const SPORT_ORDER: SportType[] = [
   "rowing", "canoeing", "sailing", "fencing",
   "archery", "weightlifting",
 ];
-
-function groupBySport(games: DailyGame[]): Record<string, DailyGame[]> {
-  const out: Record<string, DailyGame[]> = {};
-  for (const g of games) {
-    const key = detectedSport(g);
-    if (!out[key]) out[key] = [];
-    out[key].push(g);
-  }
-  Object.values(out).forEach((arr) =>
-    arr.sort((a, b) => a.game_time.localeCompare(b.game_time))
-  );
-  return out;
-}
 
 /** Remove visual duplicates (same teams + time + sport). */
 function dedupGames(games: DailyGame[]): DailyGame[] {
@@ -82,16 +80,17 @@ function dedupGames(games: DailyGame[]): DailyGame[] {
 const norm = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
-const STATUS_RANK: Record<string, number> = { live: 0, soon: 1, upcoming: 2, ended: 3 };
-
 const ProgramacaoTab = () => {
   useRealtimeDailyGames();
   const [params, setParams] = useSearchParams();
   const today = getLocalDateString();
   const tomorrow = offsetDateStr(today, 1);
   const rawDate = params.get("date");
-  const dateIsAllowed = rawDate ? rawDate === today || rawDate === tomorrow : true;
+  const dateIsAllowed = rawDate ? isAllowedScheduleDate(rawDate, today) : true;
   const date = rawDate && dateIsAllowed ? rawDate : today;
+  const dayOffset = Math.round(
+    (Date.parse(`${date}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000,
+  );
 
   // Filtros persistentes na URL (Lote 2): a URL manda; sem param na URL,
   // vale o que estava salvo na sessão. Ex.: ?esporte=basketball,
@@ -119,6 +118,11 @@ const ProgramacaoTab = () => {
     if (params.has("canal")) return urlFilters.canal;
     try { return sessionStorage.getItem("agenda:channel"); } catch { return null; }
   });
+  const [onlyMine, setOnlyMine] = useState<boolean>(() => {
+    if (params.has("meus")) return !!urlFilters.meus;
+    try { return sessionStorage.getItem("agenda:meus") === "1"; } catch { return false; }
+  });
+  const { prefs: followPrefs } = useMeuCanal();
   const [team, setTeam] = useState(() => urlFilters.time);
   const [competition, setCompetition] = useState(() => urlFilters.competicao);
   // Canais/esportes colapsados atrás do botão "Filtros" no mobile;
@@ -175,6 +179,9 @@ const ProgramacaoTab = () => {
     try { sessionStorage.setItem("agenda:sort", sort); } catch { /* noop */ }
   }, [sort]);
   useEffect(() => {
+    try { sessionStorage.setItem("agenda:meus", onlyMine ? "1" : "0"); } catch { /* noop */ }
+  }, [onlyMine]);
+  useEffect(() => {
     try { sessionStorage.setItem("agenda:sport", filter); } catch { /* noop */ }
   }, [filter]);
   useEffect(() => {
@@ -201,6 +208,7 @@ const ProgramacaoTab = () => {
       q: search,
       time: team,
       competicao: competition,
+      meus: onlyMine,
     });
     const dateParam = current.get("date");
     if (dateParam) next.set("date", dateParam);
@@ -208,9 +216,9 @@ const ProgramacaoTab = () => {
       setParams(next, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, status, sort, channel, search, team, competition]);
+  }, [filter, status, sort, channel, search, team, competition, onlyMine]);
 
-  // Defensive cleanup: drop ?date if it's not today/tomorrow (or is malformed).
+  // Defensive cleanup: drop ?date fora da janela ontem..+7 (ou malformado).
   useEffect(() => {
     if (rawDate && (!isValidDateParam(rawDate) || !dateIsAllowed)) {
       const next = new URLSearchParams(params);
@@ -219,19 +227,27 @@ const ProgramacaoTab = () => {
     }
   }, [rawDate, dateIsAllowed, params, setParams]);
 
-  const scheduleDates = useMemo(() => [today, tomorrow], [today, tomorrow]);
+  const scheduleDates = useMemo(() => allowedScheduleDates(today), [today]);
   const gamesQuery = useAllDailyGamesRange(scheduleDates);
   const { isLoading, isError, isFetching, dataUpdatedAt, refetch } = gamesQuery;
   // Dia esportivo: a visão do dia inclui o jogo das 00:00 arquivado no
   // dia anterior, que acontece à 00:00 deste dia.
   const rawGames = useMemo(() => (gamesQuery.data ?? []).filter((game) => belongsToDayView(game, date)), [gamesQuery.data, date]);
-  const tomorrowGamesRaw = useMemo(
-    () => (gamesQuery.data ?? []).filter((game) => game.date === (date === today ? tomorrow : today)),
-    [gamesQuery.data, date, today, tomorrow],
-  );
-  const tomorrowCount = useMemo(
-    () => (date === today ? (tomorrowGamesRaw ?? []).filter((g) => !g.archived && g.active).length : 0),
-    [tomorrowGamesRaw, date, today],
+  const countsByDate = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const d of scheduleDates) {
+      counts[d] = dedupGames(
+        (gamesQuery.data ?? []).filter(
+          (g) => belongsToDayView(g, d) && !g.archived && g.active,
+        ),
+      ).length;
+    }
+    return counts;
+  }, [gamesQuery.data, scheduleDates]);
+  const tomorrowCount = countsByDate[tomorrow] ?? 0;
+  const dayNavItems = useMemo(
+    () => visibleDayNavItems(today, countsByDate),
+    [today, countsByDate],
   );
 
   const games = useMemo(
@@ -251,7 +267,7 @@ const ProgramacaoTab = () => {
   // Status por jogo (recalculado a cada tick)
   const statusById = useMemo(() => {
     const m = new Map<string, ReturnType<typeof getGameStatus>>();
-    for (const g of games) m.set(g.id, isToday ? getGameStatus(g) : "upcoming");
+    for (const g of games) m.set(g.id, getGameStatus(g));
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [games, isToday, tick]);
@@ -344,6 +360,7 @@ const ProgramacaoTab = () => {
     const qChannelKey = q ? resolveChannel(search, channelMappings).key : "";
     const qCompact = q.replace(/[^a-z0-9+]/g, "");
     return games.filter((g) => {
+      if (onlyMine && !matchesFollowed({ ...g, sport: detectedSport(g) }, followPrefs)) return false;
       if (!matchesStatus(g, status)) return false;
       const info = channelInfoById.get(g.id);
       if (channel && !(info?.keys.has(channel) ?? false)) return false;
@@ -352,11 +369,12 @@ const ProgramacaoTab = () => {
       if (q) {
         const sport = detectedSport(g);
         const hay = norm(
-          [g.home_team, g.away_team, g.competition, g.competition_detail, SPORT_LABEL[sport], sport]
+          [g.home_team, g.away_team, g.competition, g.competition_detail, sportLabelFor(sport), sport]
             .filter(Boolean)
             .join(" "),
         );
         if (hay.includes(q)) return true;
+        if (matchesTeamNickname(search, g.home_team, g.away_team)) return true;
         if (!info) return false;
         if (qChannelKey && info.keys.has(qChannelKey)) return true;
         if (info.text.includes(q)) return true;
@@ -365,21 +383,12 @@ const ProgramacaoTab = () => {
       }
       return true;
     });
-  }, [games, search, status, channel, team, competition, matchesStatus, channelInfoById, channelMappings]);
+  }, [games, search, status, channel, team, competition, matchesStatus, channelInfoById, channelMappings, onlyMine, followPrefs]);
 
-  const grouped = useMemo(() => {
-    const out = groupBySport(filtered);
-    // Ao vivo primeiro; depois cronológico (encerrados por último)
-    for (const arr of Object.values(out)) {
-      arr.sort((a, b) => {
-        const ra = STATUS_RANK[statusById.get(a.id) ?? "upcoming"];
-        const rb = STATUS_RANK[statusById.get(b.id) ?? "upcoming"];
-        if (ra !== rb) return ra - rb;
-        return a.game_time.localeCompare(b.game_time);
-      });
-    }
-    return out;
-  }, [filtered, statusById]);
+  const grouped = useMemo(
+    () => groupGamesBySport(filtered, statusById),
+    [filtered, statusById],
+  );
 
   const allHighlights = useMemo(() => curateHighlights(games, 6), [games]);
   const highlights = useMemo(() => {
@@ -389,21 +398,24 @@ const ProgramacaoTab = () => {
 
   const sportsSorted = useMemo(() => {
     return Object.keys(grouped).sort((a, b) => {
-      const ia = SPORT_ORDER.indexOf(a as SportType);
-      const ib = SPORT_ORDER.indexOf(b as SportType);
+      const ia = SPORT_ORDER.indexOf(a);
+      const ib = SPORT_ORDER.indexOf(b);
       return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-    }) as SportType[];
+    });
   }, [grouped]);
 
   const countsBySport = useMemo(() => {
-    const out: Partial<Record<SportType, number>> = {};
+    const out: Record<string, number> = {};
     for (const s of sportsSorted) out[s] = grouped[s].length;
     return out;
   }, [sportsSorted, grouped]);
 
   const total = games.length;
   const dateObj = midnightInSaoPaulo(date);
-  const titleLabel = date === today ? "AGENDA DE HOJE" : date === tomorrow ? "AGENDA DE AMANHÃ" : "AGENDA";
+  const titleLabel = agendaTitleFor(
+    dayOffset,
+    format(dateObj, "EEEE", { locale: ptBR }),
+  );
   const subtitle = (() => {
     const d = format(dateObj, "EEEE, dd 'de' MMMM", { locale: ptBR });
     return d.charAt(0).toUpperCase() + d.slice(1);
@@ -416,6 +428,7 @@ const ProgramacaoTab = () => {
     setChannelState(null);
     setTeam("");
     setCompetition("");
+    setOnlyMine(false);
   }, []);
 
   const copyFilteredLink = useCallback(async () => {
@@ -430,6 +443,7 @@ const ProgramacaoTab = () => {
         q: search,
         time: team,
         competicao: competition,
+        meus: onlyMine,
       },
       params.get("date"),
     );
@@ -446,23 +460,16 @@ const ProgramacaoTab = () => {
       ta.remove();
       toast.success("Link filtrado copiado!");
     }
-  }, [filter, status, sort, channel, search, team, competition, params]);
+  }, [filter, status, sort, channel, search, team, competition, onlyMine, params]);
 
   const goToDate = (newDate: string) => {
-    if (newDate !== today && newDate !== tomorrow) return;
+    if (!isAllowedScheduleDate(newDate, today)) return;
     const next = new URLSearchParams(params);
     if (newDate === today) next.delete("date");
     else next.set("date", newDate);
     resetFilters();
     setParams(next, { replace: true });
   };
-
-  useEffect(() => {
-    if (date === tomorrow && !isLoading && total === 0) {
-      goToDate(today);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, tomorrow, today, isLoading, total]);
 
   // Sport chip "live" é redundante com status; mapeia para o status.
   const handleSportFilter = (v: FilterValue) => {
@@ -474,21 +481,18 @@ const ProgramacaoTab = () => {
     }
   };
 
-  const visibleSports: SportType[] =
+  const visibleSports: string[] =
     filter === "all" || filter === "live" ? sportsSorted : [filter];
 
   const visibleGames = useMemo(
-    () =>
-      visibleSports
-        .flatMap((s) => grouped[s] ?? [])
-        .sort((a, b) => a.game_time.localeCompare(b.game_time)),
+    () => sortByEffectiveStart(visibleSports.flatMap((s) => grouped[s] ?? [])),
     [visibleSports, grouped],
   );
 
-  const hasActiveFilters = !!search || status !== "all" || !!channel || filter !== "all" || !!team || !!competition;
+  const hasActiveFilters = !!search || status !== "all" || !!channel || filter !== "all" || !!team || !!competition || onlyMine;
   const nothingMatches = !isLoading && total > 0 && visibleGames.length === 0;
   // Com filtros ativos, o carrossel sai do caminho para a lista aparecer logo
-  const showHighlights = !hasActiveFilters && highlights.length > 0;
+  const showHighlights = isToday && !hasActiveFilters && highlights.length > 0;
   const updatedLabel = useMemo(() => {
     if (!dataUpdatedAt) return "";
     const minutes = Math.max(0, Math.floor((Date.now() - dataUpdatedAt) / 60_000));
@@ -506,6 +510,37 @@ const ProgramacaoTab = () => {
       );
     return withStatus(["live"]) ?? withStatus(["soon", "upcoming"]) ?? null;
   }, [isToday, sort, visibleSports, grouped, statusById]);
+
+  const myGamesOfDay = useMemo(
+    () => games.filter((g) => matchesFollowed({ ...g, sport: detectedSport(g) }, followPrefs)),
+    [games, followPrefs],
+  );
+
+  // Compartilhar a lista do dia como texto de WhatsApp (mesmo formato
+  // que o admin gera), respeitando os filtros ativos. Web Share
+  // quando disponível; senão copia para a área de transferência.
+  const shareDayList = useCallback(
+    async (list: DailyGame[], emptyMessage: string) => {
+      const text = buildDayText(list, date, window.location.origin);
+      if (!text) {
+        toast.info(emptyMessage);
+        return;
+      }
+      if (typeof navigator !== "undefined" && "share" in navigator) {
+        try {
+          await navigator.share({ text });
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+          // Cai para copiar abaixo.
+        }
+      }
+      const ok = await safeCopy(text);
+      if (ok) toast.success("Lista copiada — cole no WhatsApp!");
+      else toast.error("Não foi possível copiar a lista.");
+    },
+    [date],
+  );
 
   return (
     <div
@@ -525,34 +560,48 @@ const ProgramacaoTab = () => {
           >
             {titleLabel}
           </h1>
-          {(isToday ? tomorrowCount > 0 : true) && (
-            <nav className="flex items-center gap-1 bg-white/5 rounded-full p-1 border border-white/10 shrink-0" aria-label="Trocar dia">
-              {isToday ? (
-                <button
-                  onClick={() => goToDate(tomorrow)}
-                  className="inline-flex items-center gap-1.5 h-9 pl-3 pr-2 rounded-full hover:bg-white/10 active:scale-95 transition text-[11px] font-bold uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/60"
-                  aria-label={`Ver programação de amanhã (${tomorrowCount} ${tomorrowCount === 1 ? "jogo" : "jogos"})`}
-                >
-                  Amanhã
-                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#00ff87]/15 text-[#00ff87] text-[10px] tabular-nums">
-                    {tomorrowCount}
-                  </span>
-                  <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-                </button>
-              ) : (
-                <button
-                  onClick={() => goToDate(today)}
-                  className="inline-flex items-center gap-1 h-9 pl-2 pr-3 rounded-full hover:bg-white/10 active:scale-95 transition text-[11px] font-bold uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/60"
-                  aria-label="Voltar para hoje"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5 opacity-70" />
-                  Hoje
-                </button>
-              )}
-            </nav>
-          )}
         </div>
-        <p className="text-[13px] text-white/65 mt-1">
+        <nav
+          className="-mx-4 px-4 mt-3 flex items-center gap-2 overflow-x-auto scrollbar-none"
+          aria-label="Escolher dia da programação"
+        >
+          {dayNavItems.map((item) => {
+            const active = item.date === date;
+            const label =
+              item.offset === -1
+                ? "Ontem"
+                : item.offset === 0
+                  ? "Hoje"
+                  : item.offset === 1
+                    ? "Amanhã"
+                    : format(midnightInSaoPaulo(item.date), "EEE dd/MM", { locale: ptBR });
+            return (
+              <button
+                key={item.date}
+                type="button"
+                onClick={() => goToDate(item.date)}
+                aria-pressed={active}
+                aria-label={`${label}, ${item.count} ${item.count === 1 ? "jogo" : "jogos"}`}
+                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold uppercase tracking-wider transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70 ${
+                  active
+                    ? "border-transparent bg-[#00ff87] text-[#07080a]"
+                    : "border-white/12 bg-white/[0.05] text-white hover:bg-white/10"
+                }`}
+              >
+                {label}
+                <span
+                  className="rounded-full px-1.5 text-xs font-bold tabular-nums"
+                  style={{
+                    background: active ? "rgba(7,8,10,0.18)" : "rgba(255,255,255,0.10)",
+                  }}
+                >
+                  {item.count}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+        <p className="text-[13px] text-white/70 mt-2">
           {subtitle} ·{" "}
           <span className="text-white font-semibold">
             {total} {total === 1 ? "jogo" : "jogos"}
@@ -564,10 +613,10 @@ const ProgramacaoTab = () => {
             </>
           )}
           {" · "}
-          <span className="text-white/45">Horário de Brasília</span>
+          <span className="text-white/65">Horário de Brasília</span>
         </p>
         <div className="mt-2 flex min-h-11 items-center justify-between gap-2" role="status" aria-live="polite">
-          <span className="text-[11px] text-white/55">{updatedLabel}</span>
+          <span className="text-xs text-white/65">{updatedLabel}</span>
           <Button
             type="button"
             variant="ghost"
@@ -579,6 +628,53 @@ const ProgramacaoTab = () => {
           >
             <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin motion-reduce:animate-none" : ""}`} aria-hidden />
           </Button>
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setOnlyMine((v) => !v)}
+            aria-pressed={onlyMine}
+            aria-label="Mostrar só os jogos do que você segue"
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70 ${
+              onlyMine
+                ? "border-transparent bg-[#00ff87] text-[#07080a]"
+                : "border-white/12 bg-white/[0.05] text-white hover:bg-white/10"
+            }`}
+          >
+            <Star className="h-4 w-4" aria-hidden />
+            Só meus jogos
+            {hasAnyFollow(followPrefs) && (
+              <span className="rounded-full bg-black/15 px-1.5 text-xs tabular-nums">
+                {myGamesOfDay.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              void shareDayList(visibleGames, "Nenhum jogo na lista para compartilhar.")
+            }
+            aria-label="Compartilhar lista do dia como texto"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-3.5 text-xs font-bold text-white transition hover:bg-white/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
+          >
+            <Share2 className="h-4 w-4" aria-hidden />
+            Compartilhar lista
+          </button>
+          {hasAnyFollow(followPrefs) && (
+            <button
+              type="button"
+              onClick={() =>
+                void shareDayList(
+                  myGamesOfDay,
+                  "Nenhum jogo do que você segue neste dia.",
+                )
+              }
+              aria-label="Copiar só os meus jogos como texto"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-3.5 text-xs font-bold text-white transition hover:bg-white/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
+            >
+              Copiar só meus jogos
+            </button>
+          )}
         </div>
       </div>
 
@@ -608,10 +704,10 @@ const ProgramacaoTab = () => {
             <button
               type="button"
               onClick={() => setFilter("all")}
-              aria-label={`Remover filtro de esporte ${filter === "live" ? "Ao vivo" : SPORT_LABEL[filter as keyof typeof SPORT_LABEL] ?? filter}`}
-              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-[11px] font-bold bg-primary/15 text-primary border border-primary/30 active:scale-95 transition"
+              aria-label={`Remover filtro de esporte ${filter === "live" ? "Ao vivo" : sportLabelFor(filter)}`}
+              className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-bold bg-primary/15 text-primary border border-primary/30 active:scale-95 transition"
             >
-              Esporte: {filter === "live" ? "Ao vivo" : SPORT_LABEL[filter as keyof typeof SPORT_LABEL] ?? filter} ✕
+              Esporte: {filter === "live" ? "Ao vivo" : sportLabelFor(filter)} ✕
             </button>
           )}
           {team && (
@@ -619,7 +715,7 @@ const ProgramacaoTab = () => {
               type="button"
               onClick={() => setTeam("")}
               aria-label={`Remover filtro de time ${team}`}
-              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-[11px] font-bold bg-primary/15 text-primary border border-primary/30 active:scale-95 transition"
+              className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-bold bg-primary/15 text-primary border border-primary/30 active:scale-95 transition"
             >
               Time: {team} ✕
             </button>
@@ -629,7 +725,7 @@ const ProgramacaoTab = () => {
               type="button"
               onClick={() => setCompetition("")}
               aria-label={`Remover filtro de competição ${competition}`}
-              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-[11px] font-bold bg-primary/15 text-primary border border-primary/30 active:scale-95 transition"
+              className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-bold bg-primary/15 text-primary border border-primary/30 active:scale-95 transition"
             >
               Competição: {competition} ✕
             </button>
@@ -641,9 +737,9 @@ const ProgramacaoTab = () => {
           <button
             type="button"
             onClick={copyFilteredLink}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-4 rounded-full text-[11px] font-bold bg-white/[0.06] text-white/80 border border-white/10 hover:bg-white/10 active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+            className="inline-flex items-center gap-1.5 min-h-11 px-4 rounded-full text-xs font-bold bg-white/[0.06] text-white/80 border border-white/10 hover:bg-white/10 active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
           >
-            🔗 Copiar link filtrado
+            <span aria-hidden>🔗</span> Copiar link filtrado
           </button>
         </div>
       )}
@@ -651,8 +747,10 @@ const ProgramacaoTab = () => {
       {!isLoading && total === 0 && (
         <EmptyDayState
           isToday={isToday}
+          dayOffset={dayOffset}
           tomorrowCount={tomorrowCount}
           onSeeTomorrow={isToday && tomorrowCount > 0 ? () => goToDate(tomorrow) : undefined}
+          onSeeToday={!isToday ? () => goToDate(today) : undefined}
         />
       )}
 
@@ -759,9 +857,10 @@ const ProgramacaoTab = () => {
                     sport={sport}
                     games={grouped[sport] ?? []}
                     agoraTarget={sport === agoraSport}
+                    showActions={dayOffset >= 0}
                   />
                 ))
-              : <TimeSection games={visibleGames} statusById={isToday ? statusById : undefined} />}
+              : <TimeSection games={visibleGames} statusById={statusById} showActions={dayOffset >= 0} />}
           </div>
 
           <AgoraButton enabled={isToday} />
@@ -771,10 +870,14 @@ const ProgramacaoTab = () => {
               className="text-center py-12 px-4 rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.02] md:max-w-[560px] md:mx-auto"
               role="status"
             >
-              <SearchX className="w-8 h-8 mx-auto mb-3 text-white/45" aria-hidden />
+              <SearchX className="w-8 h-8 mx-auto mb-3 text-white/65" aria-hidden />
               <p className="text-white/85 text-[15px] font-semibold">Nenhum jogo encontrado para esse filtro.</p>
-              <p className="text-white/55 text-[12.5px] mt-1">
-                {status === "live"
+              <p className="text-white/70 text-[12.5px] mt-1">
+                {onlyMine && !hasAnyFollow(followPrefs)
+                  ? "Você ainda não segue nada. Toque em Seguir num jogo (menu ⋯) ou no cabeçalho do esporte e seus jogos aparecem aqui."
+                  : onlyMine
+                    ? "Nenhum jogo do que você segue neste dia com esses filtros."
+                    : status === "live"
                   ? "Nenhum jogo ao vivo neste momento."
                   : status === "soon"
                     ? "Nenhum jogo ainda por começar hoje."
@@ -793,7 +896,7 @@ const ProgramacaoTab = () => {
             </div>
           )}
 
-          <p className="text-center text-[11px] text-white/45 mt-4 mb-4">
+          <p className="text-center text-xs text-white/65 mt-4 mb-4">
             Todos os horários no Horário de Brasília (GMT-3)
           </p>
 

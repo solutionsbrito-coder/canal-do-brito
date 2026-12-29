@@ -48,6 +48,6 @@ export const SPORT_THEME: Record<SportType, SportTheme> = {
   weightlifting: { accent: "#57534e", glow: "87,83,78" },
 };
 
-export function themeFor(sport: SportType): SportTheme {
-  return SPORT_THEME[sport] ?? SPORT_THEME.football;
+export function themeFor(sport: string): SportTheme {
+  return SPORT_THEME[sport as SportType] ?? SPORT_THEME.football;
 }

@@ -13,18 +13,10 @@
 
 import type { FilterValue } from "@/components/agenda/public/SportFilterBar";
 import type { StatusFilter, SortMode } from "@/components/agenda/public/ScheduleToolbar";
-import type { SportType } from "@/lib/gameUtils";
 
-const KNOWN_SPORTS: ReadonlySet<string> = new Set([
-  "football", "futsal", "basketball", "volleyball", "beach_volleyball",
-  "tennis", "table_tennis", "american_football", "mma", "boxing",
-  "judo", "taekwondo", "karate", "wrestling", "f1",
-  "motorcycle", "hockey", "baseball", "handball", "rugby",
-  "surf", "cycling", "swimming", "golf", "athletics",
-  "gymnastics", "esports", "skate", "triathlon", "climbing",
-  "badminton", "equestrian", "rowing", "canoeing", "sailing",
-  "fencing", "archery", "weightlifting",
-]);
+// Esporte aceita qualquer slug: esporte fora do catálogo (ex.: padel
+// gravado antes de entrar no catálogo) também filtra pelo link.
+const SPORT_SLUG_RE = /^[a-z0-9][a-z0-9_-]*$/i;
 
 export interface AgendaUrlFilters {
   esporte: FilterValue;
@@ -34,6 +26,8 @@ export interface AgendaUrlFilters {
   q: string;
   time: string;
   competicao: string;
+  /** "Só meus jogos" (follows deste dispositivo). */
+  meus?: boolean;
 }
 
 export const DEFAULT_AGENDA_URL_FILTERS: AgendaUrlFilters = {
@@ -44,6 +38,7 @@ export const DEFAULT_AGENDA_URL_FILTERS: AgendaUrlFilters = {
   q: "",
   time: "",
   competicao: "",
+  meus: false,
 };
 
 export function parseAgendaUrlFilters(params: URLSearchParams): AgendaUrlFilters {
@@ -51,8 +46,8 @@ export function parseAgendaUrlFilters(params: URLSearchParams): AgendaUrlFilters
   const esporte: FilterValue =
     esporteRaw === "live"
       ? "live"
-      : esporteRaw && KNOWN_SPORTS.has(esporteRaw)
-        ? (esporteRaw as SportType)
+      : esporteRaw && SPORT_SLUG_RE.test(esporteRaw)
+        ? esporteRaw
         : "all";
   const statusRaw = params.get("status");
   const status: StatusFilter =
@@ -66,6 +61,7 @@ export function parseAgendaUrlFilters(params: URLSearchParams): AgendaUrlFilters
     q: params.get("q") || "",
     time: params.get("time") || "",
     competicao: params.get("competicao") || "",
+    meus: params.get("meus") === "1",
   };
 }
 
@@ -79,6 +75,7 @@ export function serializeAgendaUrlFilters(f: AgendaUrlFilters): URLSearchParams 
   if (f.q.trim()) p.set("q", f.q.trim());
   if (f.time.trim()) p.set("time", f.time.trim());
   if (f.competicao.trim()) p.set("competicao", f.competicao.trim());
+  if (f.meus) p.set("meus", "1");
   return p;
 }
 
