@@ -20,6 +20,118 @@ import {
 
 const MESSAGE_LOG_MAX = 2500;
 
+/**
+ * Edição manual amarrada a (data + formato + versão do texto gerado).
+ *
+ * Antes as edições eram chaveadas só pelo formato: editar a "Completa" de
+ * hoje e trocar para amanhã mostrava/enviava a lista de HOJE. Agora cada
+ * data+formato tem a sua própria edição, e `baseHash` guarda a versão do
+ * texto gerado no momento da primeira edição — se a programação mudar
+ * depois, o texto gerado atual difere da base e o admin é avisado.
+ */
+export interface WppManualEdit {
+  text: string;
+  /** Hash do texto gerado quando a edição começou. */
+  baseHash: string;
+}
+
+export type WppManualEdits = Record<string, WppManualEdit>;
+
+export const wppEditKey = (dateStr: string, formatId: WppFormatId): string =>
+  `${dateStr}|${formatId}`;
+
+/** Hash simples (djb2) só para detectar mudança do texto gerado. */
+export const hashWppText = (text: string): string => {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(16);
+};
+
+/**
+ * Registra a edição de uma data+formato. A base (`baseHash`) é a da
+ * PRIMEIRA edição daquela chave e não é atualizada a cada tecla — senão
+ * uma mudança da programação durante a edição seria absorvida em silêncio.
+ */
+export const applyWppEdit = (
+  edits: WppManualEdits,
+  dateStr: string,
+  formatId: WppFormatId,
+  text: string,
+  generatedText: string,
+): WppManualEdits => {
+  const key = wppEditKey(dateStr, formatId);
+  const existing = edits[key];
+  return {
+    ...edits,
+    [key]: { text, baseHash: existing?.baseHash ?? hashWppText(generatedText) },
+  };
+};
+
+export const removeWppEdit = (
+  edits: WppManualEdits,
+  dateStr: string,
+  formatId: WppFormatId,
+): WppManualEdits => {
+  const next = { ...edits };
+  delete next[wppEditKey(dateStr, formatId)];
+  return next;
+};
+
+export interface WppEditState {
+  /** Texto editado DESTA data+formato (undefined = sem edição própria). */
+  editedText: string | undefined;
+  isEdited: boolean;
+  /** O texto gerado atual difere do gerado quando a edição foi feita. */
+  programmingChanged: boolean;
+}
+
+export const getWppEditState = (
+  edits: WppManualEdits,
+  dateStr: string,
+  formatId: WppFormatId,
+  generatedText: string,
+): WppEditState => {
+  const edit = edits[wppEditKey(dateStr, formatId)];
+  if (!edit) return { editedText: undefined, isEdited: false, programmingChanged: false };
+  return {
+    editedText: edit.text,
+    isEdited: edit.text !== generatedText,
+    programmingChanged: edit.baseHash !== hashWppText(generatedText),
+  };
+};
+
+/**
+ * Avisos exibidos na confirmação de copiar/enviar. Data diferente de hoje
+ * sempre avisa (passada ou futura): preparar a de amanhã é legítimo, mas
+ * nunca pode ir como se fosse a de hoje sem o admin confirmar.
+ */
+export const buildWppShareWarnings = (args: {
+  dateStr: string;
+  todayStr: string;
+  isContent: boolean;
+  isEdited: boolean;
+  programmingChanged: boolean;
+}): string[] => {
+  const warnings: string[] = [];
+  if (args.programmingChanged) {
+    warnings.push(
+      "A programação mudou desde a edição — o texto gerado atual é diferente do que você editou. Confira se a edição ainda está atualizada.",
+    );
+  }
+  if (args.isEdited) {
+    warnings.push("Mensagem editada manualmente — difere do texto gerado a partir da programação.");
+  }
+  if (!args.isContent && args.dateStr !== args.todayStr) {
+    const [, m, d] = args.dateStr.split("-");
+    warnings.push(
+      args.dateStr < args.todayStr
+        ? `Esta mensagem é da programação de ${d}/${m}, uma data que já passou — não é a de hoje.`
+        : `Esta mensagem é da programação de ${d}/${m} (data futura), não a de hoje.`,
+    );
+  }
+  return warnings;
+};
+
 /** Abre o WhatsApp com a mensagem preenchida (o admin decide enviar). */
 export const openWhatsApp = async (text: string, share: ShareProps) => {
   trackShare(share);
@@ -60,9 +172,13 @@ interface Props {
 export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl }: Props) => {
   const [formatId, setFormatId] = useState<WppFormatId>("completa");
   const [upcomingLimit, setUpcomingLimit] = useState(5);
-  const [edits, setEdits] = useState<Partial<Record<WppFormatId, string>>>({});
+  // Edições chaveadas por data+formato (ver wppEditKey): trocar de dia ou
+  // de formato nunca reaproveita a edição de outro dia/formato.
+  const [edits, setEdits] = useState<WppManualEdits>({});
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState(false);
+  // Ação aguardando confirmação por causa dos avisos (editado/data/etc.).
+  const [pendingAction, setPendingAction] = useState<"copy" | "send" | null>(null);
 
   const meta = getFormatMeta(formatId);
   const isContent = formatId === "filmes-series";
@@ -103,13 +219,23 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
     }
   }, [formatId, normalizedGames, dateStr, link, todayStr, upcomingLimit, movies, series, news]);
 
-  const edited = edits[formatId];
-  const isEdited = edited !== undefined && edited !== result.text;
+  const editState = getWppEditState(edits, dateStr, formatId, result.text);
+  const edited = editState.editedText;
+  // Durante o carregamento de outra data o texto gerado ainda é provisório:
+  // não acusar "programação mudou" nem "editado" com base nele.
+  const provisional = gamesLoading && !isContent;
+  const isEdited = editState.isEdited && !provisional;
+  const programmingChanged = editState.programmingChanged && !provisional;
   const finalText = (edited ?? result.text).trim();
   const canShare = finalText.length > 0 && !gamesLoading;
+  const shareWarnings = buildWppShareWarnings({
+    dateStr, todayStr, isContent, isEdited, programmingChanged,
+  });
 
   // Ao trocar de data/formato o modo de edição fecha para mostrar a prévia nova.
   useEffect(() => { setEditing(false); }, [formatId, dateStr]);
+  // Confirmação pendente vale só para o texto/avisos que foram mostrados.
+  useEffect(() => { setPendingAction(null); }, [formatId, dateStr, finalText]);
 
   const shareMeta = (action: ShareProps["action"]): ShareProps => ({
     surface: "admin-whatsapp-format",
@@ -124,7 +250,7 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
     message: finalText.slice(0, MESSAGE_LOG_MAX),
   });
 
-  const onCopy = async () => {
+  const doCopy = async () => {
     if (!canShare) return;
     const ok = await safeCopy(finalText);
     if (!ok) { toast.error("Não foi possível copiar. Selecione e copie manualmente."); return; }
@@ -134,9 +260,25 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const onSend = () => { if (canShare) void openWhatsApp(finalText, shareMeta("open")); };
+  const doSend = () => { if (canShare) void openWhatsApp(finalText, shareMeta("open")); };
+
+  // Com avisos (editado, programação mudou, data ≠ hoje) o primeiro clique
+  // mostra a confirmação com os avisos; só o "mesmo assim" executa.
+  const onCopy = () => {
+    if (!canShare) return;
+    if (shareWarnings.length > 0 && pendingAction !== "copy") { setPendingAction("copy"); return; }
+    setPendingAction(null);
+    void doCopy();
+  };
+  const onSend = () => {
+    if (!canShare) return;
+    if (shareWarnings.length > 0 && pendingAction !== "send") { setPendingAction("send"); return; }
+    setPendingAction(null);
+    doSend();
+  };
+
   const onRestore = () => {
-    setEdits((e) => { const n = { ...e }; delete n[formatId]; return n; });
+    setEdits((e) => removeWppEdit(e, dateStr, formatId));
     toast.success("Texto padrão restaurado.");
   };
 
@@ -149,6 +291,11 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
         <span className="text-[10px] text-muted-foreground">
           {isContent ? "Catálogo atual" : `Programação de ${d}/${m}`}
           {!isContent && !gamesLoading && ` · ${result.count} ${result.count === 1 ? "jogo" : "jogos"} na mensagem`}
+          {isEdited && (
+            <span className="ml-1.5 px-1.5 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-200 font-bold">
+              editado manualmente
+            </span>
+          )}
         </span>
       </div>
 
@@ -203,6 +350,27 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
         </ul>
       )}
 
+      {/* Edição manual desta data+formato / programação mudou desde a edição */}
+      {(isEdited || programmingChanged) && (
+        <div
+          className={`rounded-lg border p-2 space-y-0.5 ${programmingChanged ? "border-rose-500/30 bg-rose-500/5" : "border-amber-500/20 bg-amber-500/5"}`}
+          aria-live="polite"
+        >
+          {programmingChanged && (
+            <p className="text-[11px] font-bold text-rose-200 flex items-start gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" aria-hidden />
+              Editado, mas a programação mudou desde a edição — o texto gerado atual é diferente do que você editou. Confira ou restaure o padrão.
+            </p>
+          )}
+          {isEdited && !programmingChanged && (
+            <p className="text-[11px] text-amber-200 flex items-start gap-1.5">
+              <Pencil className="h-3.5 w-3.5 shrink-0 mt-px" aria-hidden />
+              Mensagem editada manualmente para {isContent ? "o catálogo" : `${d}/${m}`} ({meta.label}) — vale só para esta data e formato.
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Prévia / edição */}
       {gamesLoading && !isContent ? (
         <div className="h-40 rounded-xl shimmer" aria-busy="true" aria-label="Carregando jogos" />
@@ -212,7 +380,7 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
           <Textarea
             id="wpp-format-edit"
             value={edited ?? result.text}
-            onChange={(e) => setEdits((prev) => ({ ...prev, [formatId]: e.target.value.slice(0, 4096) }))}
+            onChange={(e) => setEdits((prev) => applyWppEdit(prev, dateStr, formatId, e.target.value.slice(0, 4096), result.text))}
             maxLength={4096}
             className="text-xs min-h-[220px] bg-background/50 border-border/30 font-mono"
           />
@@ -229,6 +397,33 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
         <code className="truncate bg-background/50 rounded px-1.5 py-0.5" title={link}>{link}</code>
         <span className="shrink-0 text-primary font-bold" title={`utm_content=${meta.utmContent}`}>● rastreado</span>
       </div>
+
+      {/* Confirmação com avisos antes de copiar/enviar */}
+      {pendingAction && shareWarnings.length > 0 && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2" role="alertdialog" aria-label="Confirmar antes de compartilhar">
+          <p className="text-[11px] font-bold text-amber-200 flex items-center gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            Confira antes de {pendingAction === "copy" ? "copiar" : "enviar"}:
+          </p>
+          <ul className="space-y-0.5">
+            {shareWarnings.map((w) => (
+              <li key={w} className="text-[11px] text-amber-100/90">• {w}</li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              onClick={pendingAction === "copy" ? onCopy : onSend}
+              className="gap-1.5 text-xs min-h-[44px] bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border border-amber-500/40"
+            >
+              {pendingAction === "copy" ? "Copiar mesmo assim" : "Enviar mesmo assim"}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setPendingAction(null)} className="text-xs min-h-[44px]">
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Ações */}
       <div className="flex flex-wrap gap-2">

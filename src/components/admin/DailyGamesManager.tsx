@@ -25,6 +25,64 @@ import { supabase } from "@/integrations/supabase/client";
 
 const SPORT_OPTIONS = Object.keys(SPORT_LABEL) as SportType[];
 
+export interface ReclassifyGameLike {
+  id: string;
+  home_team: string;
+  away_team?: string | null;
+  competition?: string | null;
+  sport_type?: string | null;
+}
+
+export interface ReclassifyChange {
+  id: string;
+  label: string;
+  from: SportType;
+  to: SportType;
+}
+
+export interface ReclassifyPreview {
+  /** Quantos jogos foram analisados (todas as datas, não arquivados). */
+  scanned: number;
+  changes: ReclassifyChange[];
+  /** Resumo "de → para" com contagem, do maior para o menor. */
+  summary: { from: SportType; to: SportType; count: number }[];
+}
+
+/**
+ * Prévia do "Re-classificar esportes": o que MUDARIA se aplicar a detecção
+ * por nome/competição sobre a classificação atual — sem escrever nada.
+ * A detecção não enxerga tag #esporte nem correção manual, então jogo
+ * classificado por tag pode "rebaixar" para futebol aqui; é exatamente
+ * isso que a confirmação mostra antes de aplicar.
+ */
+export function computeReclassifyPreview(games: ReclassifyGameLike[]): ReclassifyPreview {
+  const changes: ReclassifyChange[] = [];
+  for (const g of games) {
+    const from = (g.sport_type || "football") as SportType;
+    const to = detectSportType(g.competition || "", `${g.home_team} ${g.away_team ?? ""}`);
+    if (to !== from) {
+      changes.push({
+        id: g.id,
+        label: g.away_team?.trim() ? `${g.home_team} x ${g.away_team}` : g.home_team,
+        from,
+        to,
+      });
+    }
+  }
+  const byPair = new Map<string, { from: SportType; to: SportType; count: number }>();
+  for (const c of changes) {
+    const key = `${c.from}->${c.to}`;
+    const cur = byPair.get(key);
+    if (cur) cur.count++;
+    else byPair.set(key, { from: c.from, to: c.to, count: 1 });
+  }
+  return {
+    scanned: games.length,
+    changes,
+    summary: [...byPair.values()].sort((a, b) => b.count - a.count),
+  };
+}
+
 export interface DailyGamesManagerProps {
   /** Programming date, controlled by AdminProgramacao so the paste flow and
    * this list share one date. Uncontrolled (own state) when omitted. */
@@ -188,19 +246,33 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
 
   const clearSelection = () => setSelectedIds(new Set());
 
-  const handleBulkSport = async () => {
+  const [pendingBulkSport, setPendingBulkSport] = useState<{ ids: string[]; sport: SportType } | null>(null);
+  const [applyingBulkSport, setApplyingBulkSport] = useState(false);
+
+  /** Aplicar esporte em massa pede confirmação antes de escrever. */
+  const handleBulkSport = () => {
     if (selectedIds.size === 0) return;
+    setPendingBulkSport({ ids: Array.from(selectedIds), sport: bulkSport });
+  };
+
+  const confirmBulkSport = async () => {
+    if (!pendingBulkSport) return;
+    const { ids, sport } = pendingBulkSport;
+    setApplyingBulkSport(true);
     try {
       const { error } = await supabase
         .from("daily_games")
-        .update({ sport_type: bulkSport })
-        .in("id", Array.from(selectedIds));
+        .update({ sport_type: sport })
+        .in("id", ids);
       if (error) throw error;
-      toast.success(`${selectedIds.size} jogo(s) alterado(s) para ${SPORT_EMOJI[bulkSport]} ${SPORT_LABEL[bulkSport]}`);
+      toast.success(`${ids.length} jogo(s) alterado(s) para ${SPORT_EMOJI[sport]} ${SPORT_LABEL[sport]}`);
       clearSelection();
       queryClient.invalidateQueries({ queryKey: ["daily_games"] });
+      setPendingBulkSport(null);
     } catch (err: any) {
       toast.error(err.message);
+    } finally {
+      setApplyingBulkSport(false);
     }
   };
 
@@ -248,7 +320,14 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
   };
 
   const [reclassifying, setReclassifying] = useState(false);
+  const [pendingReclassify, setPendingReclassify] = useState<ReclassifyPreview | null>(null);
+  const [applyingReclassify, setApplyingReclassify] = useState(false);
 
+  /**
+   * "Re-classificar esportes" NÃO escreve direto: primeiro lê todos os
+   * jogos (todas as datas, não arquivados), calcula o que mudaria e abre
+   * a confirmação com a contagem e o resumo de→para. Cancelar = nada muda.
+   */
   const handleReclassifySports = async () => {
     setReclassifying(true);
     try {
@@ -263,28 +342,44 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
         return;
       }
 
-      let updated = 0;
-      for (const g of allGames) {
-        const correct = detectSportType(g.competition, `${g.home_team} ${g.away_team}`);
-        if (correct !== g.sport_type) {
-          const { error: upErr } = await supabase
-            .from("daily_games")
-            .update({ sport_type: correct })
-            .eq("id", g.id);
-          if (!upErr) updated++;
-        }
+      const preview = computeReclassifyPreview(allGames as ReclassifyGameLike[]);
+      if (preview.changes.length === 0) {
+        toast.success("Todos os jogos já estão classificados como a detecção por nome sugere — nada a mudar.");
+        return;
       }
+      setPendingReclassify(preview);
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao analisar os jogos para re-classificar");
+    } finally {
+      setReclassifying(false);
+    }
+  };
 
-      if (updated === 0) {
-        toast.success("Todos os jogos já estão classificados corretamente!");
-      } else {
+  const confirmReclassifySports = async () => {
+    if (!pendingReclassify) return;
+    const { changes } = pendingReclassify;
+    setApplyingReclassify(true);
+    let updated = 0;
+    let failed = 0;
+    try {
+      for (const change of changes) {
+        const { error: upErr } = await supabase
+          .from("daily_games")
+          .update({ sport_type: change.to })
+          .eq("id", change.id);
+        if (upErr) failed++;
+        else updated++;
+      }
+      if (updated > 0) {
         toast.success(`${updated} jogo(s) re-classificado(s)!`);
         queryClient.invalidateQueries({ queryKey: ["daily_games"] });
       }
-    } catch (err: any) {
-      toast.error(err.message || "Erro ao re-classificar");
+      if (failed > 0) {
+        toast.error(`${failed} jogo(s) não puderam ser re-classificados.`);
+      }
+      setPendingReclassify(null);
     } finally {
-      setReclassifying(false);
+      setApplyingReclassify(false);
     }
   };
 
@@ -833,6 +928,94 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
             <AlertDialogAction onClick={handleConfirmAction}
               className={pendingConfirm?.kind === "delete-game" || pendingConfirm?.kind === "clear-day" || pendingConfirm?.kind === "remove-duplicates" ? "bg-destructive hover:bg-destructive/90" : ""}>
               {pendingConfirm?.kind === "archive-day" ? "Arquivar" : pendingConfirm?.kind === "clear-day" ? "Remover tudo" : "Confirmar"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Re-classificar: confirmação com prévia — cancelar não muda nada */}
+      <AlertDialog open={!!pendingReclassify} onOpenChange={(o) => { if (!o && !applyingReclassify) setPendingReclassify(null); }}>
+        <AlertDialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Re-classificar esportes?
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-left">
+                <p>
+                  Isso <strong>sobrescreve a classificação atual</strong> de{" "}
+                  <strong>{pendingReclassify?.changes.length ?? 0} jogo(s)</strong> (de {pendingReclassify?.scanned ?? 0} analisados
+                  em <strong>todas as datas</strong>, não arquivados) pela detecção automática por nome/competição.
+                </p>
+                <p>
+                  A detecção <strong>não enxerga a tag #esporte</strong> nem correções manuais: jogo classificado por tag
+                  pode voltar para futebol se o nome não revelar o esporte. Confira o resumo antes de aplicar:
+                </p>
+                <ul className="space-y-1">
+                  {(pendingReclassify?.summary ?? []).map((row) => (
+                    <li key={`${row.from}-${row.to}`} className="flex items-center justify-between rounded-lg bg-white/[0.04] px-3 py-1.5 text-[12px] text-foreground">
+                      <span>
+                        {SPORT_EMOJI[row.from] ?? ""} {SPORT_LABEL[row.from] ?? row.from} → {SPORT_EMOJI[row.to]} {SPORT_LABEL[row.to]}
+                      </span>
+                      <strong className="tabular-nums">×{row.count}</strong>
+                    </li>
+                  ))}
+                </ul>
+                {(pendingReclassify?.changes.length ?? 0) > 0 && (
+                  <details>
+                    <summary className="cursor-pointer text-[12px] font-semibold text-foreground">
+                      Ver os jogos que mudariam ({pendingReclassify?.changes.length})
+                    </summary>
+                    <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto">
+                      {(pendingReclassify?.changes ?? []).map((c) => (
+                        <li key={c.id} className="text-[12px] text-muted-foreground">
+                          {c.label} — {SPORT_LABEL[c.from] ?? c.from} → {SPORT_LABEL[c.to]}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                <p>Cancelar não muda nada.</p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={applyingReclassify} className="min-h-11">Cancelar — não mudar nada</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); confirmReclassifySports(); }}
+              disabled={applyingReclassify}
+              className="min-h-11 bg-amber-600 hover:bg-amber-700"
+            >
+              {applyingReclassify ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+              Aplicar em {pendingReclassify?.changes.length ?? 0} jogo(s)
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Esporte em massa (selecionados/suspeitos): confirmação antes de escrever */}
+      <AlertDialog open={!!pendingBulkSport} onOpenChange={(o) => { if (!o && !applyingBulkSport) setPendingBulkSport(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Aplicar esporte em massa?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Isso muda o esporte de <strong>{pendingBulkSport?.ids.length ?? 0} jogo(s) selecionado(s)</strong> para{" "}
+              <strong>
+                {pendingBulkSport ? `${SPORT_EMOJI[pendingBulkSport.sport]} ${SPORT_LABEL[pendingBulkSport.sport]}` : ""}
+              </strong>
+              , sobrescrevendo a classificação atual deles. Cancelar não muda nada.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={applyingBulkSport} className="min-h-11">Cancelar — não mudar nada</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); confirmBulkSport(); }}
+              disabled={applyingBulkSport}
+              className="min-h-11 bg-amber-600 hover:bg-amber-700"
+            >
+              {applyingBulkSport ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+              Aplicar em {pendingBulkSport?.ids.length ?? 0} jogo(s)
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

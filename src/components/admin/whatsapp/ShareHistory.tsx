@@ -7,7 +7,7 @@ import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { safeCopy } from "@/lib/whatsappText";
-import { trackShare, type ShareProps } from "@/lib/analytics";
+import { trackShare, attributeShareAccesses, type ShareProps } from "@/lib/analytics";
 import { useShareLandingCounts } from "@/hooks/useShareLandingCounts";
 import { WPP_FORMATS, type WppFormatId } from "@/lib/whatsappFormats";
 import { openWhatsApp, WhatsAppBubble } from "./FormatComposer";
@@ -83,6 +83,13 @@ export const ShareHistory = () => {
     [data],
   );
   const { counts } = useShareLandingCounts(contents, 7);
+  // Acessos só têm utm_content (sem id do envio): o total de cada link
+  // aparece uma única vez, no envio mais recente dele. Repetir o total em
+  // cada linha do mesmo link inflava a contagem.
+  const accessesByRow = useMemo(
+    () => attributeShareAccesses(data ?? [], counts),
+    [data, counts],
+  );
 
   const copyAgain = async (row: ShareRow, message: string) => {
     const ok = await safeCopy(message);
@@ -100,7 +107,7 @@ export const ShareHistory = () => {
           </div>
           <h2 id="share-history-title" className="text-sm font-bold text-foreground">Últimos envios</h2>
         </div>
-        <span className="text-[10px] text-muted-foreground">Acessos = aberturas do link nos últimos 7 dias</span>
+        <span className="text-[10px] text-muted-foreground">Acessos = aberturas do link nos últimos 7 dias, contadas uma vez por link (no envio mais recente)</span>
       </div>
 
       {isLoading ? (
@@ -134,7 +141,7 @@ export const ShareHistory = () => {
             const gameCount = typeof row.props?.game_count === "number" ? (row.props.game_count as number) : null;
             const message = typeof row.props?.message === "string" ? (row.props.message as string) : null;
             const date = typeof row.props?.date === "string" ? (row.props.date as string) : null;
-            const clicks = row.utm_content ? counts[row.utm_content] ?? 0 : 0;
+            const clicks = accessesByRow.get(row.id) ?? null;
             const isOpen = openId === row.id;
 
             return (
@@ -158,14 +165,21 @@ export const ShareHistory = () => {
                       {row.utm_content ? ` · ${row.utm_content}` : ""}
                     </p>
                   </div>
-                  {row.utm_content && (
+                  {row.utm_content && (clicks !== null ? (
                     <span
                       className={`text-[9px] font-bold rounded px-1.5 py-0.5 border shrink-0 ${clicks > 0 ? "text-emerald-300 bg-emerald-500/10 border-emerald-500/30" : "text-muted-foreground/60 border-white/[0.08]"}`}
-                      title="Aberturas deste link nos últimos 7 dias"
+                      title="Aberturas deste link nos últimos 7 dias (total do link, contado só neste envio — o mais recente)"
                     >
                       {clicks} acesso{clicks === 1 ? "" : "s"}
                     </span>
-                  )}
+                  ) : (
+                    <span
+                      className="text-[9px] rounded px-1.5 py-0.5 border shrink-0 text-muted-foreground/60 border-white/[0.08]"
+                      title="Este link foi enviado de novo depois; os acessos dele estão contados no envio mais recente, para não repetir a contagem"
+                    >
+                      acessos no envio mais recente
+                    </span>
+                  ))}
                 </div>
 
                 {message && (

@@ -1,4 +1,5 @@
 import type { ChannelMapping, ChannelAlias } from "@/hooks/useChannelMappings";
+import { LOGO_REGISTRY } from "@/components/public/channelLogos";
 
 /**
  * Backup (export/import) dos mapeamentos de canais.
@@ -14,6 +15,47 @@ import type { ChannelMapping, ChannelAlias } from "@/hooks/useChannelMappings";
  * ausente), porque o upsert em lote exige as mesmas chaves em todas as
  * linhas.
  */
+
+/* ------------------------------------------------------------------ */
+/* Fundo claro (light_chip): a biblioteca não some em silêncio          */
+/*                                                                     */
+/* Logos da biblioteca como Globo, Combate e RedeTV! têm fundo claro   */
+/* por padrão (lightChip no LOGO_REGISTRY). Um mapeamento gravado com  */
+/* light_chip=false sobrescreve esse padrão e a logo escura some no    */
+/* chip escuro. Isso acontecia sem o dono perceber: o formulário       */
+/* nascia com false, o vínculo automático criava o canal com false e   */
+/* backup antigo sem o campo importava como false.                     */
+/*                                                                     */
+/* Regra: false só é gravado quando o dono desliga o interruptor       */
+/* explicitamente no formulário (ou quando o backup traz false         */
+/* explícito). Sem escolha explícita, vale o padrão da biblioteca.     */
+/* ------------------------------------------------------------------ */
+
+/** Fundo claro padrão da logo da biblioteca (false se não houver). */
+export function libraryLightChipDefault(logoKey: string | null | undefined): boolean {
+  if (!logoKey || logoKey === "none") return false;
+  return LOGO_REGISTRY[logoKey]?.lightChip === true;
+}
+
+/**
+ * Valor de light_chip a gravar ao salvar o formulário.
+ * - Interruptor mexido pelo dono (`touched`): vale o que ele escolheu,
+ *   nos dois sentidos.
+ * - Não mexido + logo da biblioteca com fundo claro (sem upload
+ *   personalizado por cima): preserva o fundo claro da biblioteca em vez
+ *   de gravar o false padrão do formulário.
+ * - Nos demais casos: vale o valor atual do formulário.
+ */
+export function resolveLightChipOnSave(args: {
+  formLightChip: boolean;
+  touched: boolean;
+  logoKey: string | null | undefined;
+  customLogoUrl?: string | null;
+}): boolean {
+  if (args.touched) return args.formLightChip;
+  if (!args.customLogoUrl && libraryLightChipDefault(args.logoKey)) return true;
+  return args.formLightChip;
+}
 
 export type ChannelBackupShape = {
   version: 1;
@@ -60,7 +102,8 @@ export type ChannelMappingUpsertRow = {
   short: string | null;
   active: boolean;
   custom_logo_url: string | null;
-  light_chip: boolean;
+  /** Ausente = backup antigo sem o campo: o upsert preserva o valor atual. */
+  light_chip?: boolean;
   sort_order: number;
   channel_type?: string | null;
   primary_color?: string | null;
@@ -75,6 +118,9 @@ export function backupToMappingRows(
   // não apagar os valores atuais no upsert.
   const hasType = valid.some((m) => "channel_type" in m);
   const hasColor = valid.some((m) => "primary_color" in m);
+  // Idem para light_chip: backup sem o campo em nenhum item não pode
+  // importar como false e apagar o fundo claro (atual ou da biblioteca).
+  const hasLightChip = valid.some((m) => typeof m.light_chip === "boolean");
   return valid.map((m) => {
     const row: ChannelMappingUpsertRow = {
       name: m.name!,
@@ -83,9 +129,17 @@ export function backupToMappingRows(
       short: m.short ?? null,
       active: m.active ?? true,
       custom_logo_url: m.custom_logo_url ?? null,
-      light_chip: m.light_chip ?? false,
       sort_order: m.sort_order ?? 0,
     };
+    if (hasLightChip) {
+      // Valor explícito do backup é respeitado (inclusive false: foi uma
+      // escolha gravada). Item sem o campo cai no padrão da biblioteca,
+      // nunca num false cego.
+      row.light_chip =
+        typeof m.light_chip === "boolean"
+          ? m.light_chip
+          : !m.custom_logo_url && libraryLightChipDefault(m.logo_key);
+    }
     if (hasType) row.channel_type = m.channel_type ?? null;
     if (hasColor) row.primary_color = m.primary_color ?? null;
     return row;

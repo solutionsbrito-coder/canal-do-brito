@@ -6,7 +6,7 @@ import {
   GitCompareArrows, ArrowUp, ArrowDown, Minus, Send, Target, MousePointer2,
   TrendingUp, Download, AlertTriangle, ShieldAlert, ChevronRight, Activity,
 } from "lucide-react";
-import { readEventsLog, clearEventsLog } from "@/lib/analytics";
+import { readEventsLog, clearEventsLog, computeEngagementByGroup } from "@/lib/analytics";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -70,7 +70,10 @@ interface FunnelRow {
   tabViews: number;
   uniqueLanders: number;
   ctr: number;
-  conversion: number;
+  /** Engajamento: sessões com ação deliberada ÷ sessões que chegaram. */
+  engagement: number;
+  engagedSessions: number;
+  landingSessions: number;
 }
 
 interface DailyPoint {
@@ -81,7 +84,7 @@ interface DailyPoint {
   uniqueLanders: number;
   tabViews: number;
   ctr: number | null;
-  conversion: number | null;
+  engagement: number | null;
 }
 
 interface TabFunnelRow {
@@ -91,7 +94,9 @@ interface TabFunnelRow {
   uniqueLanders: number;
   tabViews: number;
   ctr: number;
-  conversion: number;
+  engagement: number;
+  engagedSessions: number;
+  landingSessions: number;
 }
 
 interface ContentClickRow {
@@ -183,7 +188,8 @@ function aggregateRemote(events: RemoteEvent[]): Aggregate {
 
 /**
  * Razão limitada a 100%. Um único "share" pode gerar vários acessos (grupos,
- * encaminhamentos), então CTR/Conversão acima de 100% confundem mais do que ajudam.
+ * encaminhamentos), então CTR acima de 100% confunde mais do que ajuda.
+ * (O engajamento já nasce ≤100%: o numerador é subconjunto das sessões.)
  */
 const cappedRatio = (num: number, den: number): number => (den > 0 ? Math.min(1, num / den) : 0);
 
@@ -208,13 +214,20 @@ function computeFunnel(remote: RemoteEvent[]): FunnelRow[] {
       ensure(campaign).tabViews += 1;
     }
   }
+  // Engajamento honesto: ação deliberada na mesma sessão da chegada.
+  // (Antes era tab_view ÷ landings — tab_view dispara sozinho ao abrir a
+  // página, então a "conversão" nascia ~100% por construção.)
+  const engagement = computeEngagementByGroup(remote, (ev) => ev.utm_campaign || "(direct)");
   const rows: FunnelRow[] = [];
   for (const [campaign, v] of map) {
     const uniqueLanders = v.landers.size;
+    const eng = engagement.get(campaign);
     rows.push({
       campaign, shares: v.shares, landings: v.landings, tabViews: v.tabViews, uniqueLanders,
       ctr: cappedRatio(uniqueLanders > 0 ? uniqueLanders : v.landings, v.shares),
-      conversion: cappedRatio(v.tabViews, v.landings),
+      engagement: eng?.rate ?? 0,
+      engagedSessions: eng?.engagedSessions ?? 0,
+      landingSessions: eng?.landingSessions ?? 0,
     });
   }
   return rows.sort((a, b) => b.shares + b.landings - (a.shares + a.landings));
@@ -258,16 +271,24 @@ function computeDaily(
       bucket.tabViews += 1;
     }
   }
+  // Engajamento por dia da CHEGADA (coorte): a ação pode cair no dia
+  // seguinte e continua contando para o dia em que a pessoa chegou.
+  const engagement = computeEngagementByGroup(remote, (ev) =>
+    campaign && ev.utm_campaign !== campaign
+      ? null
+      : spDayKey(new Date(ev.created_at)),
+  );
   return Array.from(buckets.entries())
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
     .map(([day, v]) => {
       const [, m, d] = day.split("-");
+      const eng = engagement.get(day);
       return {
         day, label: `${d}/${m}`,
         shares: v.shares, landings: v.landings,
         uniqueLanders: v.landers.size, tabViews: v.tabViews,
         ctr: v.shares > 0 ? cappedRatio(v.landers.size > 0 ? v.landers.size : v.landings, v.shares) * 100 : null,
-        conversion: v.landings > 0 ? cappedRatio(v.tabViews, v.landings) * 100 : null,
+        engagement: eng && eng.landingSessions > 0 ? eng.rate * 100 : null,
       };
     });
 }
@@ -295,12 +316,19 @@ function computeFunnelByTab(remote: RemoteEvent[]): TabFunnelRow[] {
       ensure(tab).tabViews += 1;
     }
   }
+  const engagement = computeEngagementByGroup(
+    remote,
+    (ev) => (ev.props?.tab_slug as string) || (ev.props?.landing_tab as string) || ev.tab || null,
+  );
   const rows: TabFunnelRow[] = [];
   for (const [tab, v] of map) {
+    const eng = engagement.get(tab);
     rows.push({
       tab, shares: v.shares, landings: v.landings, uniqueLanders: v.landers.size, tabViews: v.tabViews,
       ctr: cappedRatio(v.landers.size > 0 ? v.landers.size : v.landings, v.shares) * 100,
-      conversion: cappedRatio(v.tabViews, v.landings) * 100,
+      engagement: (eng?.rate ?? 0) * 100,
+      engagedSessions: eng?.engagedSessions ?? 0,
+      landingSessions: eng?.landingSessions ?? 0,
     });
   }
   return rows.sort((a, b) => b.shares + b.landings - (a.shares + a.landings));
@@ -458,8 +486,8 @@ export default function AdminAnalytics() {
   );
   const dailyChart = useMemo(() => dailyA.map((p, i) => ({
     label: p.label,
-    ctrA: p.ctr, convA: p.conversion,
-    ctrB: dailyB[i]?.ctr ?? null, convB: dailyB[i]?.conversion ?? null,
+    ctrA: p.ctr, convA: p.engagement,
+    ctrB: dailyB[i]?.ctr ?? null, convB: dailyB[i]?.engagement ?? null,
     sharesA: p.shares, landingsA: p.landings, tabViewsA: p.tabViews,
     sharesB: dailyB[i]?.shares ?? 0,
   })), [dailyA, dailyB]);
@@ -648,7 +676,7 @@ export default function AdminAnalytics() {
           {loadingRemote && <span className="text-[10px] text-muted-foreground font-body">carregando…</span>}
         </div>
         <p className="text-[10px] text-muted-foreground font-body">
-          Taxa de clique (CTR) = pessoas que abriram o link ÷ compartilhamentos · Conversão = quem navegou nas abas ÷ quem abriu (ambos limitados a 100%)
+          Taxa de clique (CTR) = pessoas que abriram o link ÷ compartilhamentos (limitada a 100%). Engajamento = % das sessões que chegaram pelo link e fizeram uma ação deliberada (clique em card de conteúdo ou filtro/busca/ordenação na agenda). Visualização de aba não conta: ela dispara sozinha ao abrir a página.
         </p>
         {funnelA.length === 0 ? (
           <p className="text-xs text-muted-foreground italic font-body">
@@ -688,14 +716,14 @@ export default function AdminAnalytics() {
                         <dd className="text-sm font-bold tabular-nums text-primary">{(r.ctr * 100).toFixed(1)}%</dd>
                       </div>
                       <div>
-                        <dt className="text-[11px] uppercase tracking-wider text-muted-foreground">Tab views</dt>
+                        <dt className="text-[11px] uppercase tracking-wider text-muted-foreground">Views de aba (automáticas)</dt>
                         <dd className="text-sm tabular-nums text-foreground">{r.tabViews}</dd>
                       </div>
                       <div>
                         <dt className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                          <Target className="mr-1 inline h-3 w-3" />Conversão
+                          <Target className="mr-1 inline h-3 w-3" />Engajamento
                         </dt>
-                        <dd className="text-sm font-bold tabular-nums text-primary">{(r.conversion * 100).toFixed(0)}%</dd>
+                        <dd className="text-sm font-bold tabular-nums text-primary">{(r.engagement * 100).toFixed(0)}% <span className="text-[10px] font-normal text-muted-foreground">({r.engagedSessions}/{r.landingSessions} sessões)</span></dd>
                       </div>
                     </dl>
                   </li>
@@ -713,8 +741,8 @@ export default function AdminAnalytics() {
                       <th className="py-2 px-3 text-right"><Send className="inline h-3 w-3" /> Compartilhamentos</th>
                       <th className="py-2 px-3 text-right"><MousePointer2 className="inline h-3 w-3" /> Acessos ao link</th>
                       <th className="py-2 px-3 text-right" title="Taxa de clique">Taxa de clique (CTR)</th>
-                      <th className="py-2 px-3 text-right">Visualizações de aba</th>
-                      <th className="py-2 pl-3 text-right"><Target className="inline h-3 w-3" /> Conv.</th>
+                      <th className="py-2 px-3 text-right" title="Dispara sozinha ao abrir a página — não é ação do visitante">Views de aba (automáticas)</th>
+                      <th className="py-2 pl-3 text-right" title="Sessões com ação deliberada ÷ sessões que chegaram pelo link"><Target className="inline h-3 w-3" /> Engajamento</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -727,7 +755,7 @@ export default function AdminAnalytics() {
                           <td className="py-2 px-3 text-right tabular-nums">{r.landings}{compareOn && <Delta a={r.landings} b={b?.landings ?? 0} />}</td>
                           <td className="py-2 px-3 text-right tabular-nums text-primary font-bold">{(r.ctr * 100).toFixed(1)}%</td>
                           <td className="py-2 px-3 text-right tabular-nums">{r.tabViews}</td>
-                          <td className="py-2 pl-3 text-right tabular-nums text-primary font-bold">{(r.conversion * 100).toFixed(0)}%</td>
+                          <td className="py-2 pl-3 text-right tabular-nums text-primary font-bold">{(r.engagement * 100).toFixed(0)}% <span className="text-[10px] font-normal text-muted-foreground">({r.engagedSessions}/{r.landingSessions})</span></td>
                         </tr>
                       );
                     })}
@@ -759,7 +787,7 @@ export default function AdminAnalytics() {
           </select>
         </div>
         <p className="text-[10px] text-muted-foreground font-body">
-          Taxa de clique (aberturas ÷ compartilhamentos) e Conversão (navegação ÷ aberturas) por dia, limitados a 100%. Linhas verticais marcam dias em que houve compartilhamento.
+          Taxa de clique (aberturas ÷ compartilhamentos, limitada a 100%) e Engajamento (sessões com ação deliberada ÷ sessões que chegaram naquele dia) por dia. Linhas verticais marcam dias em que houve compartilhamento.
         </p>
         {dailyChart.every((p) => p.ctrA === null && p.convA === null) ? (
           <p className="text-xs text-muted-foreground italic font-body py-8 text-center">
@@ -796,9 +824,9 @@ export default function AdminAnalytics() {
                   <ReferenceLine key={day} x={day} stroke="hsl(var(--primary))" strokeDasharray="2 4" strokeOpacity={0.4} />
                 ))}
                 <Line type="monotone" dataKey="ctrA" name="Taxa de clique" stroke="hsl(var(--primary))" strokeWidth={2} dot={{ r: 2 }} connectNulls isAnimationActive={false} />
-                <Line type="monotone" dataKey="convA" name="Conversão" stroke="hsl(var(--accent))" strokeWidth={2} dot={{ r: 2 }} connectNulls isAnimationActive={false} />
+                <Line type="monotone" dataKey="convA" name="Engajamento" stroke="hsl(var(--accent))" strokeWidth={2} dot={{ r: 2 }} connectNulls isAnimationActive={false} />
                 {compareOn && <Line type="monotone" dataKey="ctrB" name="Taxa de clique (B)" stroke="hsl(var(--muted-foreground))" strokeWidth={1.5} strokeDasharray="4 3" dot={false} connectNulls isAnimationActive={false} />}
-                {compareOn && <Line type="monotone" dataKey="convB" name="Conversão (B)" stroke="hsl(var(--muted-foreground))" strokeWidth={1.5} strokeDasharray="2 2" dot={false} connectNulls isAnimationActive={false} />}
+                {compareOn && <Line type="monotone" dataKey="convB" name="Engajamento (B)" stroke="hsl(var(--muted-foreground))" strokeWidth={1.5} strokeDasharray="2 2" dot={false} connectNulls isAnimationActive={false} />}
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -814,7 +842,7 @@ export default function AdminAnalytics() {
           {compareOn && <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-body">A vs B</span>}
         </div>
         <p className="text-[10px] text-muted-foreground font-body">
-          Qual aba converte melhor após o compartilhamento. Taxa de clique = acessos ao link ÷ compartilhamentos · Conversão = visualizações de aba ÷ acessos ao link.
+          Qual aba engaja melhor após o compartilhamento. Taxa de clique = acessos ao link ÷ compartilhamentos. Engajamento = % das sessões que chegaram pelo link e fizeram uma ação deliberada (clique em card de conteúdo ou filtro/busca/ordenação na agenda). Visualização de aba não conta: ela dispara sozinha ao abrir a página.
         </p>
         {tabFunnelA.length === 0 ? (
           <p className="text-xs text-muted-foreground italic font-body">Sem dados por aba ainda no período.</p>
@@ -827,8 +855,8 @@ export default function AdminAnalytics() {
                   <th className="py-2 px-3 text-right"><Send className="inline h-3 w-3" /> Compartilhamentos</th>
                   <th className="py-2 px-3 text-right"><MousePointer2 className="inline h-3 w-3" /> Acessos ao link</th>
                   <th className="py-2 px-3 text-right" title="Taxa de clique">Taxa de clique (CTR)</th>
-                  <th className="py-2 px-3 text-right">Visualizações de aba</th>
-                  <th className="py-2 pl-3 text-right"><Target className="inline h-3 w-3" /> Conv.</th>
+                  <th className="py-2 px-3 text-right" title="Dispara sozinha ao abrir a página — não é ação do visitante">Views de aba (automáticas)</th>
+                  <th className="py-2 pl-3 text-right" title="Sessões com ação deliberada ÷ sessões que chegaram pelo link"><Target className="inline h-3 w-3" /> Engajamento</th>
                 </tr>
               </thead>
               <tbody>
@@ -851,7 +879,7 @@ export default function AdminAnalytics() {
                       </td>
                       <td className="py-2 px-3 text-right tabular-nums">{r.tabViews}{compareOn && <Delta a={r.tabViews} b={b?.tabViews ?? 0} />}</td>
                       <td className="py-2 pl-3 text-right tabular-nums text-primary font-bold">
-                        {r.conversion.toFixed(0)}%{compareOn && <Delta a={Math.round(r.conversion)} b={Math.round(b?.conversion ?? 0)} />}
+                        {r.engagement.toFixed(0)}% <span className="text-[10px] font-normal text-muted-foreground">({r.engagedSessions}/{r.landingSessions})</span>{compareOn && <Delta a={Math.round(r.engagement)} b={Math.round(b?.engagement ?? 0)} />}
                       </td>
                     </tr>
                   );

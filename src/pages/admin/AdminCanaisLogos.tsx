@@ -40,6 +40,7 @@ import { ChannelLogoUpload } from "@/components/admin/ChannelLogoUpload";
 import { ChannelPreviewStage } from "@/components/admin/ChannelPreviewStage";
 import { ChannelAliasesEditor } from "@/components/admin/ChannelAliasesEditor";
 import { ChannelMappingsBackup } from "@/components/admin/ChannelMappingsBackup";
+import { libraryLightChipDefault, resolveLightChipOnSave } from "@/lib/channelBackup";
 import {
   DndContext,
   closestCenter,
@@ -76,6 +77,10 @@ type FormState = {
   active: boolean;
   custom_logo_url: string | null;
   light_chip: boolean;
+  /** O dono mexeu no interruptor "Fundo claro" neste formulário. Sem isso,
+   *  salvar preserva o fundo claro padrão da biblioteca (Globo, Combate…)
+   *  em vez de gravar o false com que o formulário nasce. */
+  light_chip_touched: boolean;
   channel_type: ChannelType;
   primary_color: string;
   /** Apelidos iniciais (só no cadastro novo), separados por vírgula. */
@@ -107,6 +112,7 @@ const EMPTY_FORM: FormState = {
   active: true,
   custom_logo_url: null,
   light_chip: false,
+  light_chip_touched: false,
   channel_type: "outro",
   primary_color: "",
   initial_aliases: "",
@@ -287,7 +293,12 @@ const AdminCanaisLogos = () => {
         short: f.short.trim() || null,
         active: f.active,
         custom_logo_url: f.custom_logo_url,
-        light_chip: f.light_chip,
+        light_chip: resolveLightChipOnSave({
+          formLightChip: f.light_chip,
+          touched: f.light_chip_touched,
+          logoKey: f.logo_key,
+          customLogoUrl: f.custom_logo_url,
+        }),
         channel_type: f.channel_type,
         primary_color: /^#[0-9a-fA-F]{6}$/.test(f.primary_color.trim()) ? f.primary_color.trim().toLowerCase() : null,
       };
@@ -511,7 +522,9 @@ const AdminCanaisLogos = () => {
               name_normalized: n,
               logo_key: b.logoKey,
               active: true,
-              light_chip: false,
+              // Canal built-in criado pelo vínculo automático mantém o
+              // fundo claro padrão da biblioteca (Globo, Combate…).
+              light_chip: libraryLightChipDefault(b.logoKey),
             };
           });
           const { data: inserted, error: insErr } = await supabase
@@ -671,7 +684,16 @@ const AdminCanaisLogos = () => {
       short: r.short ?? "",
       active: r.active,
       custom_logo_url: r.custom_logo_url ?? null,
-      light_chip: !!r.light_chip,
+      // Mostra o valor que será gravado: logo da biblioteca com fundo
+      // claro abre com o interruptor ligado (mesmo se um salvamento
+      // antigo gravou false). Desligar aqui é a escolha explícita.
+      light_chip: resolveLightChipOnSave({
+        formLightChip: !!r.light_chip,
+        touched: false,
+        logoKey: r.logo_key,
+        customLogoUrl: r.custom_logo_url ?? null,
+      }),
+      light_chip_touched: false,
       channel_type: (r.channel_type as ChannelType) ?? "outro",
       primary_color: r.primary_color ?? "",
       initial_aliases: "",
@@ -1257,7 +1279,14 @@ const AdminCanaisLogos = () => {
                         key={s.key}
                         type="button"
                         onClick={() => {
-                          setForm((f) => ({ ...f, logo_key: s.key, custom_logo_url: null }));
+                          setForm((f) => ({
+                            ...f,
+                            logo_key: s.key,
+                            custom_logo_url: null,
+                            light_chip: f.light_chip_touched
+                              ? f.light_chip
+                              : libraryLightChipDefault(s.key),
+                          }));
                           setLogoTab("registry");
                         }}
                         className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/20"
@@ -1300,7 +1329,16 @@ const AdminCanaisLogos = () => {
                           role="option"
                           aria-selected={selected}
                           onClick={() =>
-                            setForm((f) => ({ ...f, logo_key: o.key, custom_logo_url: null }))
+                            setForm((f) => ({
+                              ...f,
+                              logo_key: o.key,
+                              custom_logo_url: null,
+                              // Sem escolha explícita do dono, o fundo
+                              // claro acompanha o padrão da logo escolhida.
+                              light_chip: f.light_chip_touched
+                                ? f.light_chip
+                                : libraryLightChipDefault(o.key),
+                            }))
                           }
                           className={`flex min-h-11 flex-col items-center justify-center gap-1 rounded-md border px-1 py-2 text-center transition-colors ${
                             selected
@@ -1395,12 +1433,17 @@ const AdminCanaisLogos = () => {
                 <Label htmlFor="ch-light">Fundo claro</Label>
                 <p className="text-[10px] text-muted-foreground">
                   Use se a logo é escura e some no chip transparente.
+                  {!form.custom_logo_url && libraryLightChipDefault(form.logo_key) && (
+                    <> Esta logo da biblioteca já vem com fundo claro — desligue só se quiser o chip escuro.</>
+                  )}
                 </p>
               </div>
               <Switch
                 id="ch-light"
                 checked={form.light_chip}
-                onCheckedChange={(v) => setForm((f) => ({ ...f, light_chip: v }))}
+                onCheckedChange={(v) =>
+                  setForm((f) => ({ ...f, light_chip: v, light_chip_touched: true }))
+                }
               />
             </div>
 
