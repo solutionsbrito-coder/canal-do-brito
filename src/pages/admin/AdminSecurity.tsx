@@ -17,7 +17,16 @@ interface Finding {
   updatedAt: string;
 }
 
-const FINDINGS: Finding[] = [
+/**
+ * Checklist MANUAL de segurança (Lote C, item 12). Estes itens são um
+ * registo histórico da revisão manual indicada abaixo — NÃO são um scan
+ * automático nem o estado ao vivo do sistema. O status de cada item só
+ * muda editando este ficheiro numa nova revisão manual.
+ */
+export const LAST_MANUAL_REVIEW = "2026-06-19";
+export const LAST_MANUAL_REVIEW_LABEL = "19/06/2026";
+
+export const FINDINGS: Finding[] = [
   {
     id: "supa-anon-security-definer",
     title: "Funções SECURITY DEFINER expostas ao público",
@@ -139,11 +148,13 @@ const AdminSecurity = () => {
           </h1>
         </div>
         <p className="text-sm text-muted-foreground">
-          Findings dos scans de segurança (Supabase Linter, RLS, Storage, Aikido/Wiz) com status atual e ações tomadas.
+          Checklist manual de segurança — última revisão manual: {LAST_MANUAL_REVIEW_LABEL}.
+          Não é um scan automático nem mostra o estado ao vivo; o status de cada item
+          é o registado nessa revisão e só muda editando o código.
         </p>
       </header>
 
-      {/* Summary cards */}
+      {/* Summary cards — contagens do registo de {LAST_MANUAL_REVIEW_LABEL}, não do estado atual */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {(["resolved", "accepted", "monitoring"] as FindingStatus[]).map((key) => {
           const meta = statusMeta[key];
@@ -166,12 +177,13 @@ const AdminSecurity = () => {
       </div>
 
       {/* Info banner */}
-      <div className="flex items-start gap-2 rounded-lg border border-sky-500/20 bg-sky-500/[0.04] p-3 text-xs text-muted-foreground">
-        <Info className="h-4 w-4 shrink-0 text-sky-400 mt-0.5" />
+      <div className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/[0.04] p-3 text-xs text-muted-foreground">
+        <Info className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
         <p>
-          Os scans automáticos rodam através das ferramentas internas do Lovable e Wiz/Aikido (quando conectados no workspace).
-          Esta página consolida os findings persistentes revisados manualmente e as decisões de mitigação. Para rodar um novo scan,
-          peça "rodar scan de segurança" no chat.
+          Registo histórico da revisão manual de {LAST_MANUAL_REVIEW_LABEL} (Supabase Linter, RLS e Storage
+          verificados à mão nessa data). Nada nesta página é verificado automaticamente:
+          se algo mudou desde então, esta lista não o mostra. Uma nova revisão deve
+          atualizar a data e o status de cada item no código.
         </p>
       </div>
 
@@ -189,7 +201,7 @@ const AdminSecurity = () => {
                     {f.title}
                   </h2>
                   <p className="text-[11px] uppercase tracking-widest text-muted-foreground mt-0.5">
-                    {f.scanner} · atualizado em {f.updatedAt}
+                    {f.scanner} · registado na revisão manual de {LAST_MANUAL_REVIEW_LABEL}
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">

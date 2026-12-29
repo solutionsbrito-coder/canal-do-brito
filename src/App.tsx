@@ -22,7 +22,6 @@ const AdminConfiguracoes = lazy(() => import("./pages/admin/AdminConfiguracoes")
 const AdminNovidades = lazy(() => import("./pages/admin/AdminNovidades"));
 const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
 const AdminWhatsApp = lazy(() => import("./pages/admin/AdminWhatsApp"));
-const AdminGitHubDiagnostico = lazy(() => import("./pages/admin/AdminGitHubDiagnostico"));
 const AdminAudit = lazy(() => import("./pages/admin/AdminAudit"));
 const AdminAnalytics = lazy(() => import("./pages/admin/AdminAnalytics"));
 const AdminCanaisLogos = lazy(() => import("./pages/admin/AdminCanaisLogos"));
@@ -90,22 +89,24 @@ const App = () => (
                 <Route path="series" element={<AdminSeries />} />
                 <Route path="novidades" element={<AdminNovidades />} />
                 <Route path="whatsapp" element={<AdminWhatsApp />} />
-                <Route path="diagnostico-github" element={<AdminGitHubDiagnostico />} />
+                <Route path="diagnostico-github" element={<Navigate to="/admin/dashboard" replace />} />
                 <Route path="auditoria" element={<AdminAudit />} />
                 <Route path="analytics" element={<AdminAnalytics />} />
                 <Route path="configuracoes" element={<AdminConfiguracoes />} />
                 <Route path="canais-logos" element={<AdminCanaisLogos />} />
                 <Route path="seguranca" element={<AdminSecurity />} />
-                {/* Redirects amigáveis de rotas antigas / apelidos */}
+                {/* Redirects amigáveis de rotas antigas / apelidos. Lote C item 13:
+                    ecrãs da era Lovable aposentados — diagnostico-github/github/
+                    api-sync/sync-stats caem no dashboard, sem destinos enganosos. */}
                 <Route path="banners" element={<Navigate to="/admin/programacao?tab=categories" replace />} />
                 <Route path="categorias" element={<Navigate to="/admin/programacao?tab=categories" replace />} />
                 <Route path="jogos" element={<Navigate to="/admin/programacao" replace />} />
                 <Route path="config" element={<Navigate to="/admin/configuracoes" replace />} />
                 <Route path="settings" element={<Navigate to="/admin/configuracoes" replace />} />
-                <Route path="github" element={<Navigate to="/admin/diagnostico-github" replace />} />
+                <Route path="github" element={<Navigate to="/admin/dashboard" replace />} />
                 <Route path="canais" element={<Navigate to="/admin/canais-logos" replace />} />
                 <Route path="logos" element={<Navigate to="/admin/canais-logos" replace />} />
-                <Route path="api-sync" element={<Navigate to="/admin/whatsapp" replace />} />
+                <Route path="api-sync" element={<Navigate to="/admin/dashboard" replace />} />
                 <Route path="sync-stats" element={<Navigate to="/admin/dashboard" replace />} />
                 <Route path="canais-whitelist" element={<Navigate to="/admin/canais-logos" replace />} />
                 <Route path="ligas" element={<Navigate to="/admin/programacao" replace />} />

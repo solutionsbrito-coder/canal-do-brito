@@ -28,7 +28,6 @@ import {
   ExternalLink,
   Sparkles,
   MessageCircle,
-  Github,
   ScrollText,
   BarChart3,
   Tv,
@@ -67,8 +66,6 @@ export const adminTabs: AdminTab[] = [
   { value: "auditoria", label: "Auditoria", icon: ScrollText, path: "/admin/auditoria", color: "text-orange-400", activeBg: "bg-orange-500/[0.08]", activeBorder: "border-b-orange-400", group: "system" },
   { value: "seguranca", label: "Segurança", icon: Shield, path: "/admin/seguranca", color: "text-red-400", activeBg: "bg-red-500/[0.08]", activeBorder: "border-b-red-400", group: "system" },
   { value: "configuracoes", label: "Configurações", icon: Settings, path: "/admin/configuracoes", color: "text-muted-foreground", activeBg: "bg-white/[0.06]", activeBorder: "border-b-muted-foreground", group: "system" },
-  // Ferramenta técnica: acessível via Configurações → Ferramentas (não aparece no menu principal)
-  { value: "diagnostico-github", label: "Diagnóstico GitHub", icon: Github, path: "/admin/diagnostico-github", color: "text-sky-400", activeBg: "bg-sky-500/[0.08]", activeBorder: "border-b-sky-400", group: "system", hidden: true },
 ];
 
 const groupLabels: Record<AdminTab["group"], string> = {

@@ -1997,7 +1997,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="text-xs h-10 glass-panel border-white/[0.1]"
+                className="text-xs h-11 glass-panel border-white/[0.1]"
               />
               <p className="text-[9px] text-muted-foreground">📅 Data destino: jogos sem 📅 no texto vão para <strong className="text-foreground">{formatDatePt(selectedDate)}</strong> — é a mesma data da lista de Jogos Publicados abaixo; mudar aqui muda lá também</p>
             </div>
@@ -2020,7 +2020,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                   <p className="text-[9px] text-muted-foreground leading-tight">Publica agora, imediatamente (sem agendamento)</p>
                 )}
               </div>
-              <Switch checked={scheduleMidnight} onCheckedChange={setScheduleMidnight} />
+              <span className="flex min-h-11 min-w-11 items-center justify-center"><Switch checked={scheduleMidnight} onCheckedChange={setScheduleMidnight} aria-label="Agendar para meia-noite" /></span>
             </div>
 
             <div className="sm:col-span-2 flex items-center gap-3 p-3 rounded-xl glass-panel border border-white/[0.08]">
@@ -2080,7 +2080,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                   handleReadImage(f);
                 }}
                 disabled={readingImage}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] h-9 shrink-0"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] min-h-11 shrink-0"
               >
                 {readingImage ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Wand2 className="h-3 w-3 mr-1" />}
                 Extrair com IA
@@ -2089,7 +2089,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                 size="sm"
                 variant="ghost"
                 onClick={() => setPendingImage(null)}
-                className="h-9 w-9 p-0 text-muted-foreground shrink-0"
+                className="min-h-11 min-w-11 p-0 text-muted-foreground shrink-0"
                 aria-label="Descartar imagem"
               >
                 <X className="h-4 w-4" />
@@ -2292,7 +2292,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                   size="sm"
                   variant="ghost"
                   onClick={() => toggleAll(true)}
-                  className="h-7 text-[10px] text-muted-foreground px-2"
+                  className="min-h-11 text-[11px] text-muted-foreground px-3"
                 >
                   <CheckSquare className="h-3 w-3 mr-1" />
                   Todos
@@ -2301,7 +2301,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                   size="sm"
                   variant="ghost"
                   onClick={() => toggleAll(false)}
-                  className="h-7 text-[10px] text-muted-foreground px-2"
+                  className="min-h-11 text-[11px] text-muted-foreground px-3"
                 >
                   <Square className="h-3 w-3 mr-1" />
                   Nenhum
@@ -2335,7 +2335,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                     role="tab"
                     aria-selected={previewMode === "revisao"}
                     onClick={() => setPreviewMode("revisao")}
-                    className={`px-2.5 h-8 text-[11px] font-semibold inline-flex items-center gap-1 ${previewMode === "revisao" ? "bg-primary/20 text-primary" : "text-muted-foreground hover:bg-white/[0.04]"}`}
+                    className={`px-3 min-h-11 text-[11px] font-semibold inline-flex items-center gap-1 ${previewMode === "revisao" ? "bg-primary/20 text-primary" : "text-muted-foreground hover:bg-white/[0.04]"}`}
                   >
                     <Pencil className="h-3 w-3" /> Revisar
                   </button>
@@ -2344,7 +2344,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                     role="tab"
                     aria-selected={previewMode === "publico"}
                     onClick={() => setPreviewMode("publico")}
-                    className={`px-2.5 h-8 text-[11px] font-semibold inline-flex items-center gap-1 ${previewMode === "publico" ? "bg-primary/20 text-primary" : "text-muted-foreground hover:bg-white/[0.04]"}`}
+                    className={`px-3 min-h-11 text-[11px] font-semibold inline-flex items-center gap-1 ${previewMode === "publico" ? "bg-primary/20 text-primary" : "text-muted-foreground hover:bg-white/[0.04]"}`}
                   >
                     <Eye className="h-3 w-3" /> Como no site
                   </button>
@@ -2367,7 +2367,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                     type="button"
                     onClick={() => setWarningFilter(warningFilter === "any" ? null : "any")}
                     aria-pressed={warningFilter === "any"}
-                    className={`text-[11px] px-2 h-7 rounded-md border font-semibold ${warningFilter === "any" ? "border-amber-400/60 bg-amber-500/15 text-amber-300" : "border-white/[0.1] text-foreground hover:bg-white/[0.04]"}`}
+                    className={`text-[11px] px-3 min-h-11 rounded-md border font-semibold ${warningFilter === "any" ? "border-amber-400/60 bg-amber-500/15 text-amber-300" : "border-white/[0.1] text-foreground hover:bg-white/[0.04]"}`}
                   >
                     Só com alertas
                   </button>
@@ -2377,7 +2377,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                       type="button"
                       onClick={() => setWarningFilter(warningFilter === w.code ? null : w.code)}
                       aria-pressed={warningFilter === w.code}
-                      className={`text-[11px] px-2 h-7 rounded-md border inline-flex items-center gap-1 ${
+                      className={`text-[11px] px-3 min-h-11 rounded-md border inline-flex items-center gap-1 ${
                         warningFilter === w.code
                           ? "border-amber-400/60 bg-amber-500/15 text-amber-300"
                           : w.level === "error" ? "border-red-500/30 text-red-300 hover:bg-red-500/10" : "border-white/[0.1] text-foreground hover:bg-white/[0.04]"
@@ -2388,12 +2388,12 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                     </button>
                   ))}
                   {hasDupWarnings && (
-                    <Button size="sm" variant="outline" onClick={removeDuplicates} className="h-7 text-[11px] border-amber-500/30 text-amber-300 hover:bg-amber-500/10 ml-auto">
+                    <Button size="sm" variant="outline" onClick={removeDuplicates} className="min-h-11 text-[11px] border-amber-500/30 text-amber-300 hover:bg-amber-500/10 ml-auto">
                       <Trash2 className="h-3 w-3 mr-1" /> Remover duplicados
                     </Button>
                   )}
                   {warningFilter && (
-                    <button type="button" onClick={() => setWarningFilter(null)} className="text-[11px] text-muted-foreground underline underline-offset-2 h-7 px-1">
+                    <button type="button" onClick={() => setWarningFilter(null)} className="text-[11px] text-muted-foreground underline underline-offset-2 min-h-11 px-2">
                       Limpar filtro
                     </button>
                   )}
@@ -2490,7 +2490,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                                     type="time"
                                     value={game.game_time}
                                     onChange={(e) => updateGame(globalIdx, { game_time: e.target.value })}
-                                    className={`h-7 w-[84px] text-[11px] font-semibold tabular-nums rounded-md border bg-secondary/50 px-1.5 text-foreground ${!game.game_time ? "border-red-500/50" : "border-white/[0.1]"}`}
+                                    className={`min-h-11 w-[96px] text-[11px] font-semibold tabular-nums rounded-md border bg-secondary/50 px-1.5 text-foreground ${!game.game_time ? "border-red-500/50" : "border-white/[0.1]"}`}
                                   />
                                   <label className="sr-only" htmlFor={`qc-${globalIdx}`}>Competição</label>
                                   <input
@@ -2499,7 +2499,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                                     value={game.competition}
                                     placeholder="Competição"
                                     onChange={(e) => updateGame(globalIdx, { competition: e.target.value })}
-                                    className={`h-7 flex-1 min-w-0 text-[11px] rounded-md border bg-secondary/50 px-1.5 text-foreground placeholder:text-muted-foreground/60 ${!game.competition ? "border-amber-500/50" : "border-white/[0.1]"}`}
+                                    className={`min-h-11 flex-1 min-w-0 text-[11px] rounded-md border bg-secondary/50 px-1.5 text-foreground placeholder:text-muted-foreground/60 ${!game.competition ? "border-amber-500/50" : "border-white/[0.1]"}`}
                                   />
                                 </div>
                                 {game.competition_detail && (
@@ -2514,7 +2514,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                                   <button
                                     type="button"
                                     onClick={() => updateGame(globalIdx, { home_team: `${game.home_team} — ${game.away_team}`, away_team: "" })}
-                                    className="mt-1 text-[10px] font-semibold text-amber-300 underline underline-offset-2 hover:text-amber-200"
+                                    className="mt-1 inline-flex min-h-11 items-center text-[11px] font-semibold text-amber-300 underline underline-offset-2 hover:text-amber-200"
                                   >
                                     Juntar como evento único (sem "x")
                                   </button>
@@ -2526,7 +2526,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                                   <select
                                     value={resolvedSport}
                                     onChange={(e) => updateGame(globalIdx, { sport_type: e.target.value as SportType })}
-                                    className="text-[9px] py-0.5 px-1.5 rounded-md border border-white/[0.1] bg-secondary/50 text-foreground cursor-pointer appearance-none pr-4"
+                                    className="min-h-11 text-[11px] px-2 rounded-md border border-white/[0.1] bg-secondary/50 text-foreground cursor-pointer appearance-none pr-5"
                                     style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")", backgroundRepeat: "no-repeat", backgroundPosition: "right 4px center" }}
                                     title="Clique para corrigir o esporte"
                                   >
@@ -2595,7 +2595,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                                   onClick={() => setEditingIdx(globalIdx)}
                                   aria-label="Editar jogo"
                                   title="Editar jogo"
-                                  className="p-1.5 rounded hover:bg-white/[0.06] text-muted-foreground"
+                                  className="flex min-h-11 min-w-11 items-center justify-center rounded hover:bg-white/[0.06] text-muted-foreground"
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </button>
@@ -2604,15 +2604,17 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                                   onClick={() => removeGame(globalIdx)}
                                   aria-label="Remover da lista"
                                   title="Remover da lista"
-                                  className="p-1.5 rounded hover:bg-red-500/10 text-muted-foreground hover:text-red-400"
+                                  className="flex min-h-11 min-w-11 items-center justify-center rounded hover:bg-red-500/10 text-muted-foreground hover:text-red-400"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
-                                <Switch
-                                  checked={game.selected}
-                                  onCheckedChange={() => toggleGame(globalIdx)}
-                                  aria-label="Incluir na publicação"
-                                />
+                                <span className="flex min-h-11 min-w-11 items-center justify-center">
+                                  <Switch
+                                    checked={game.selected}
+                                    onCheckedChange={() => toggleGame(globalIdx)}
+                                    aria-label="Incluir na publicação"
+                                  />
+                                </span>
                               </div>
                             </div>
                           )}
@@ -2632,7 +2634,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                 <AlertDialogTrigger asChild>
                   <Button
                     disabled={insertGames.isPending || selectedCount === 0}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-8"
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-8 min-h-11"
                   >
                     {insertGames.isPending ? (
                       <Loader2 className="h-4 w-4 animate-spin mr-2" />
@@ -2709,7 +2711,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                               ))}
                             </ul>
                             <label className="flex items-start gap-2 text-[11px] text-foreground cursor-pointer min-h-11">
-                              <Checkbox checked={reviewed} onCheckedChange={(v) => setReviewed(v === true)} className="mt-0.5" />
+                              <span className="flex min-h-11 min-w-11 shrink-0 items-start justify-center pt-1"><Checkbox checked={reviewed} onCheckedChange={(v) => setReviewed(v === true)} /></span>
                               <span>Revisei os alertas e quero {scheduleMidnight && !getScheduleLabel().isPast ? "agendar" : "publicar"} mesmo assim. Você pode fechar e editar os jogos antes.</span>
                             </label>
                           </div>
@@ -2743,7 +2745,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                     toast.error("Erro ao copiar");
                   });
                 }}
-                className="border-primary/30 text-primary hover:bg-primary/10"
+                className="border-primary/30 text-primary hover:bg-primary/10 min-h-11"
               >
                 <Clipboard className="h-4 w-4 mr-2" />
                 Copiar resumo
@@ -2754,7 +2756,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                   <Button
                     variant="outline"
                     disabled={deleteByDate.isPending || selectedCount === 0}
-                    className="border-amber-500/30 text-amber-400 hover:bg-amber-500/10"
+                    className="border-amber-500/30 text-amber-400 hover:bg-amber-500/10 min-h-11"
                   >
                     Limpar e Republicar
                   </Button>
@@ -2781,7 +2783,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                               {ackWarningsCount} alerta{ackWarningsCount !== 1 ? "s" : ""} nos jogos selecionados: {warningSummary.filter((w) => w.level !== "error").map((w) => `${w.label} ×${w.count}`).join(" · ")}
                             </p>
                             <label className="flex items-start gap-2 text-[11px] text-foreground cursor-pointer min-h-11">
-                              <Checkbox checked={reviewed} onCheckedChange={(v) => setReviewed(v === true)} className="mt-0.5" />
+                              <span className="flex min-h-11 min-w-11 shrink-0 items-start justify-center pt-1"><Checkbox checked={reviewed} onCheckedChange={(v) => setReviewed(v === true)} /></span>
                               <span>Revisei os alertas e quero republicar mesmo assim.</span>
                             </label>
                           </div>
@@ -2795,7 +2797,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                     <AlertDialogAction
                       onClick={handleRepublish}
                       disabled={blockingSelectedCount > 0 || (ackWarningsCount > 0 && !reviewed)}
-                      className="bg-amber-600 hover:bg-amber-700"
+                      className="bg-amber-600 hover:bg-amber-700 min-h-11"
                     >
                       Limpar e Republicar
                     </AlertDialogAction>
@@ -2833,7 +2835,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                 else executePublish();
                 setPendingPublishAction(null);
               }}
-              className="bg-amber-600 hover:bg-amber-700"
+              className="bg-amber-600 hover:bg-amber-700 min-h-11"
             >
               Confirmar e publicar
             </AlertDialogAction>
@@ -2867,16 +2869,16 @@ const EditGameForm = ({
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-2 gap-2">
-        <Input value={home} onChange={(e) => setHome(e.target.value)} placeholder="Time casa / Evento" className="h-8 text-xs" />
-        <Input value={away} onChange={(e) => setAway(e.target.value)} placeholder="Time visitante (vazio = evento)" className="h-8 text-xs" />
+        <Input value={home} onChange={(e) => setHome(e.target.value)} placeholder="Time casa / Evento" className="h-11 text-xs" />
+        <Input value={away} onChange={(e) => setAway(e.target.value)} placeholder="Time visitante (vazio = evento)" className="h-11 text-xs" />
       </div>
       <div className="grid grid-cols-3 gap-2">
-        <Input value={comp} onChange={(e) => setComp(e.target.value)} placeholder="Competição" className="h-8 text-xs" />
-        <Input value={time} onChange={(e) => setTime(e.target.value)} placeholder="HH:MM" className="h-8 text-xs" />
+        <Input value={comp} onChange={(e) => setComp(e.target.value)} placeholder="Competição" className="h-11 text-xs" />
+        <Input value={time} onChange={(e) => setTime(e.target.value)} placeholder="HH:MM" className="h-11 text-xs" />
         <select
           value={sportType}
           onChange={(e) => setSportType(e.target.value as SportType)}
-          className="h-8 text-xs rounded-md border border-input bg-background px-2"
+          className="h-11 text-xs rounded-md border border-input bg-background px-2"
         >
           {(Object.keys(SPORT_EMOJI) as SportType[]).map((st) => (
             <option key={st} value={st}>{SPORT_EMOJI[st]} {SPORT_LABEL[st]}</option>
@@ -2884,10 +2886,10 @@ const EditGameForm = ({
         </select>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <Input value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="Fase (ex: oitavas)" className="h-8 text-xs" />
-        <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Data do jogo" className="h-8 text-xs" />
+        <Input value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="Fase (ex: oitavas)" className="h-11 text-xs" />
+        <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Data do jogo" className="h-11 text-xs" />
       </div>
-      <Input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="Canais separados por vírgula" className="h-8 text-xs" />
+      <Input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="Canais separados por vírgula" className="h-11 text-xs" />
       <div className="flex gap-2">
         <Button
           size="sm"
@@ -2903,11 +2905,11 @@ const EditGameForm = ({
               sport_type: sportType,
             })
           }
-          className="h-7 text-xs bg-emerald-600"
+          className="min-h-11 text-xs bg-emerald-600"
         >
           <Check className="h-3 w-3 mr-1" /> Salvar
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel} className="h-7 text-xs">
+        <Button size="sm" variant="ghost" onClick={onCancel} className="min-h-11 text-xs">
           <X className="h-3 w-3 mr-1" /> Cancelar
         </Button>
       </div>

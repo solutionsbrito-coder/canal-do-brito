@@ -75,7 +75,7 @@ export const UnknownChannelActions = ({ channelName }: Props) => {
       <button
         type="button"
         onClick={() => navigate(`/admin/canais-logos?novo=${encodeURIComponent(channelName)}`)}
-        className="inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10 min-h-[22px]"
+        className="inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10 min-h-11 px-2.5"
         aria-label={`Criar canal ${channelName}`}
       >
         <Plus className="h-2.5 w-2.5" /> Criar canal
@@ -84,7 +84,7 @@ export const UnknownChannelActions = ({ channelName }: Props) => {
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 min-h-[22px]"
+            className="inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 min-h-11 px-2.5"
             aria-label={`Adicionar ${channelName} como apelido de um canal existente`}
           >
             <Link2 className="h-2.5 w-2.5" /> Apelido de…
@@ -98,7 +98,7 @@ export const UnknownChannelActions = ({ channelName }: Props) => {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar canal…"
-            className="h-9 text-xs"
+            className="h-11 text-xs"
             aria-label="Buscar canal cadastrado"
             autoFocus
           />
@@ -114,7 +114,7 @@ export const UnknownChannelActions = ({ channelName }: Props) => {
                   size="sm"
                   disabled={saving}
                   onClick={() => addAlias(o.id, o.name)}
-                  className="w-full justify-start h-9 text-xs"
+                  className="w-full justify-start h-11 text-xs"
                 >
                   {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />}
                   {o.name}
