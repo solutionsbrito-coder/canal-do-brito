@@ -8,6 +8,28 @@ export const INSTALL_DISMISSED_KEY = "canalbrito:install-dismissed-at:v1";
 export const INSTALL_VISITS_KEY = "canalbrito:install-visits:v1";
 export const INSTALL_ENGAGED_KEY = "canalbrito:install-engaged:v1";
 export const INSTALL_ENGAGED_EVENT = "canalbrito:install-engaged";
+/** Visibilidade do convite de instalação (detail: { visible: boolean }). */
+export const INSTALL_PROMPT_VISIBILITY_EVENT = "canalbrito:install-prompt-visibility";
+
+// Último estado conhecido: quem monta depois do convite já visível
+// (ex.: AgoraButton) lê daqui em vez de esperar o próximo evento.
+let installPromptVisible = false;
+
+export function isInstallPromptVisible(): boolean {
+  return installPromptVisible;
+}
+
+/** Avisa a UI que o convite de instalação apareceu/sumiu. */
+export function dispatchInstallPromptVisibility(visible: boolean): void {
+  installPromptVisible = visible;
+  try {
+    window.dispatchEvent(
+      new CustomEvent(INSTALL_PROMPT_VISIBILITY_EVENT, { detail: { visible } }),
+    );
+  } catch {
+    /* noop */
+  }
+}
 
 const DISMISS_SNOOZE_MS = 14 * 24 * 60 * 60_000;
 

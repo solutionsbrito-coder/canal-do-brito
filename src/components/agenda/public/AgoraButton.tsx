@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
+import {
+  INSTALL_PROMPT_VISIBILITY_EVENT,
+  isInstallPromptVisible,
+} from "@/lib/installPrompt";
 
 export type AgoraDirection = "up" | "down" | null;
 
@@ -36,6 +40,22 @@ interface Props {
  */
 export const AgoraButton = ({ enabled }: Props) => {
   const [direction, setDirection] = useState<AgoraDirection>(null);
+  // Convite de instalação ocupa o mesmo canto inferior: enquanto ele
+  // está visível, o Agora some (não empilhar dois elementos fixos).
+  const [installPromptVisible, setInstallPromptVisible] = useState(() =>
+    isInstallPromptVisible(),
+  );
+
+  useEffect(() => {
+    const onVisibility = (e: Event) => {
+      setInstallPromptVisible(
+        Boolean((e as CustomEvent<{ visible?: boolean }>).detail?.visible),
+      );
+    };
+    window.addEventListener(INSTALL_PROMPT_VISIBILITY_EVENT, onVisibility);
+    return () =>
+      window.removeEventListener(INSTALL_PROMPT_VISIBILITY_EVENT, onVisibility);
+  }, []);
 
   useEffect(() => {
     if (!enabled) {
@@ -70,7 +90,7 @@ export const AgoraButton = ({ enabled }: Props) => {
     };
   }, [enabled]);
 
-  if (!enabled || !direction) return null;
+  if (!enabled || !direction || installPromptVisible) return null;
 
   const go = () => {
     const target = document.querySelector<HTMLElement>("[data-agora-target]");

@@ -3,6 +3,11 @@ import { Toaster as Sonner, toast } from "sonner";
 
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
+// Acima da BottomNav fixa (~60px) + respiro, mesma fórmula do
+// AgoraButton/InstallPrompt: sem isto o toast (incl. o opt-in
+// "Seguindo X / Ativar aviso") nascia atrás da navegação inferior.
+const TOAST_BOTTOM_OFFSET = "calc(env(safe-area-inset-bottom) + 76px)";
+
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme();
 
@@ -10,6 +15,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
+      position="bottom-center"
+      offset={TOAST_BOTTOM_OFFSET}
+      mobileOffset={TOAST_BOTTOM_OFFSET}
+      style={{ zIndex: 60 }}
       toastOptions={{
         classNames: {
           toast:

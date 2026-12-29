@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createElement } from "react";
-import { render } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { TimeSection } from "../TimeSection";
 import type { DailyGame } from "@/hooks/useDailyGames";
 import type { GameStatus } from "@/lib/gameUtils";
@@ -98,5 +98,50 @@ describe("TimeSection ordering (dia esportivo)", () => {
     const headers = container.querySelectorAll("[data-section-header]");
     expect(headers.length).toBe(2);
     headers.forEach((h) => expect(h.className).toContain("sticky"));
+  });
+});
+
+describe("TimeSection collapseEnded (Encerrados recolhidos)", () => {
+  const games = [
+    game({ id: "1", home_team: "Flamengo", away_team: "Palmeiras", game_time: "20:00" }),
+    game({ id: "2", home_team: "Corinthians", away_team: "Santos", game_time: "16:00" }),
+    game({ id: "3", home_team: "Grêmio", away_team: "Inter", game_time: "18:00" }),
+  ];
+  const statusById = new Map<string, GameStatus>([
+    ["1", "upcoming"],
+    ["2", "ended"],
+    ["3", "ended"],
+  ]);
+
+  it("collapseEnded=true hides ended games behind a toggle; expanding shows them", () => {
+    render(<TimeSection games={games} statusById={statusById} collapseEnded />);
+    // Upcoming bucket stays visible; ended names are not rendered.
+    expect(screen.getByText("Flamengo")).toBeTruthy();
+    expect(screen.queryByText("Corinthians")).toBeNull();
+    expect(screen.queryByText("Grêmio")).toBeNull();
+
+    const toggle = screen.getByRole("button", { name: "Encerrados, 2 jogos" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Corinthians")).toBeTruthy();
+    expect(screen.getByText("Grêmio")).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Corinthians")).toBeNull();
+  });
+
+  it("collapseEnded=false (and absent) shows ended games with no toggle", () => {
+    const { rerender } = render(
+      <TimeSection games={games} statusById={statusById} collapseEnded={false} />,
+    );
+    expect(screen.getByText("Corinthians")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Encerrados/ })).toBeNull();
+
+    rerender(<TimeSection games={games} statusById={statusById} />);
+    expect(screen.getByText("Grêmio")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Encerrados/ })).toBeNull();
   });
 });

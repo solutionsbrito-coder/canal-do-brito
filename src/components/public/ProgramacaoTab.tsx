@@ -2,7 +2,7 @@ import { useMemo, useState, useEffect, useCallback, useRef, type CSSProperties }
 import { useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { Radio, Clock, Search, SearchX, RefreshCw, AlertCircle, Share2, Star, X } from "lucide-react";
+import { Radio, Clock, SearchX, RefreshCw, AlertCircle, Share2, Star } from "lucide-react";
 import { PremiumCTA } from "@/components/public/cinema/PremiumCTA";
 import { useAllDailyGamesRange, type DailyGame } from "@/hooks/useDailyGames";
 import { useRealtimeDailyGames } from "@/hooks/useRealtimeDailyGames";
@@ -480,7 +480,9 @@ const ProgramacaoTab = () => {
     const next = new URLSearchParams(params);
     if (newDate === today) next.delete("date");
     else next.set("date", newDate);
-    resetFilters();
+    // Filtros persistem entre dias (esporte/status/canal/busca/só
+    // meus): trocar de dia não limpa nada — quem limpa é o botão
+    // "Limpar filtros" (resetFilters).
     setParams(next, { replace: true });
   };
 
@@ -555,6 +557,52 @@ const ProgramacaoTab = () => {
     [date],
   );
 
+  // "Em outros dias": resultados da busca fora do dia selecionado.
+  // Renderiza logo abaixo da barra fixa de filtros (visível enquanto
+  // digita na busca fixa) e, quando a barra não está na tela
+  // (carregando/dia vazio), no topo — nunca nos dois lugares.
+  const crossDaySection = otherDayMatches.length > 0 ? (
+      <section className="mt-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3" aria-label="Resultados em outros dias">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-white/70">
+          Em outros dias
+        </h2>
+        <ul className="mt-2 space-y-1">
+          {otherDayMatches.flatMap(({ date: matchDate, games: matches }) =>
+            matches.slice(0, 5).map((g) => {
+              const offset = Math.round(
+                (Date.parse(`${matchDate}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000,
+              );
+              const dayLabel =
+                offset === -1
+                  ? "Ontem"
+                  : offset === 1
+                    ? "Amanhã"
+                    : format(midnightInSaoPaulo(matchDate), "EEE dd/MM", { locale: ptBR });
+              return (
+                <li key={`${matchDate}-${g.id}`}>
+                  <button
+                    type="button"
+                    onClick={() => goToDateKeepingSearch(matchDate)}
+                    className="flex w-full min-h-11 items-center gap-2 rounded-xl px-2.5 text-left text-[13px] text-white/85 transition hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
+                    aria-label={`Ver ${g.home_team}${g.away_team ? ` contra ${g.away_team}` : ""} ${dayLabel.toLowerCase()} às ${g.game_time.slice(0, 5)}`}
+                  >
+                    <span className="shrink-0 rounded-full bg-[#00ff87]/15 px-2 py-0.5 text-xs font-bold text-[#00ff87]">
+                      {dayLabel}
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums">{g.game_time.slice(0, 5)}</span>
+                    <span className="min-w-0 truncate">
+                      {g.away_team ? `${g.home_team} × ${g.away_team}` : g.home_team}
+                      {g.competition ? <span className="text-white/70"> · {g.competition}</span> : null}
+                    </span>
+                  </button>
+                </li>
+              );
+            }),
+          )}
+        </ul>
+      </section>
+  ) : null;
+
   return (
     <div
       className="mx-auto w-full max-w-[460px] md:max-w-[1100px] px-4 md:px-6 pt-4 pb-6 text-white"
@@ -614,71 +662,10 @@ const ProgramacaoTab = () => {
             );
           })}
         </nav>
-        {/* Busca no topo (Lote B): visível na primeira tela e válida
-            para todos os dias publicados, não só o selecionado. */}
-        <div className="relative mt-3">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/50" aria-hidden />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar time, competição ou canal…"
-            aria-label="Buscar jogo por time, competição ou canal em todos os dias"
-            enterKeyHint="search"
-            className="w-full min-h-11 rounded-full border border-white/12 bg-white/[0.05] pl-10 pr-11 text-base md:text-sm text-white placeholder:text-white/45 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              aria-label="Limpar busca"
-              className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-white/70 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
-            >
-              <X className="w-4 h-4" aria-hidden />
-            </button>
-          )}
-        </div>
-        {otherDayMatches.length > 0 && (
-          <section className="mt-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3" aria-label="Resultados em outros dias">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-white/70">
-              Em outros dias
-            </h2>
-            <ul className="mt-2 space-y-1">
-              {otherDayMatches.flatMap(({ date: matchDate, games: matches }) =>
-                matches.slice(0, 5).map((g) => {
-                  const offset = Math.round(
-                    (Date.parse(`${matchDate}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000,
-                  );
-                  const dayLabel =
-                    offset === -1
-                      ? "Ontem"
-                      : offset === 1
-                        ? "Amanhã"
-                        : format(midnightInSaoPaulo(matchDate), "EEE dd/MM", { locale: ptBR });
-                  return (
-                    <li key={`${matchDate}-${g.id}`}>
-                      <button
-                        type="button"
-                        onClick={() => goToDateKeepingSearch(matchDate)}
-                        className="flex w-full min-h-11 items-center gap-2 rounded-xl px-2.5 text-left text-[13px] text-white/85 transition hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
-                        aria-label={`Ver ${g.home_team}${g.away_team ? ` contra ${g.away_team}` : ""} ${dayLabel.toLowerCase()} às ${g.game_time.slice(0, 5)}`}
-                      >
-                        <span className="shrink-0 rounded-full bg-[#00ff87]/15 px-2 py-0.5 text-xs font-bold text-[#00ff87]">
-                          {dayLabel}
-                        </span>
-                        <span className="shrink-0 font-semibold tabular-nums">{g.game_time.slice(0, 5)}</span>
-                        <span className="min-w-0 truncate">
-                          {g.away_team ? `${g.home_team} × ${g.away_team}` : g.home_team}
-                          {g.competition ? <span className="text-white/55"> · {g.competition}</span> : null}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                }),
-              )}
-            </ul>
-          </section>
-        )}
+        {/* Busca única: a da barra fixa (ScheduleToolbar), que gruda
+            abaixo da navbar ao rolar. Sem campo duplicado no topo. */}
+        {/* "Em outros dias" mora abaixo da barra fixa (ver crossDaySection). */}
+        {(!isLoading && total > 0) ? null : crossDaySection}
         <p className="text-[13px] text-white/70 mt-2">
           {subtitle} ·{" "}
           <span className="text-white font-semibold">
@@ -851,7 +838,7 @@ const ProgramacaoTab = () => {
                     className="shrink-0 w-10 h-10 rounded-full flex items-center justify-center"
                     style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}
                   >
-                    <Radio className="w-4 h-4 text-white/55" strokeWidth={2.2} />
+                    <Radio className="w-4 h-4 text-white/70" strokeWidth={2.2} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p
@@ -861,7 +848,7 @@ const ProgramacaoTab = () => {
                       Sem jogos ao vivo agora
                     </p>
                     {allHighlights.length > 0 ? (
-                      <p className="text-[12px] text-white/55 mt-1.5 flex items-center gap-1 truncate">
+                      <p className="text-[12px] text-white/70 mt-1.5 flex items-center gap-1 truncate">
                         <Clock className="w-3 h-3 shrink-0" />
                         Próximo:{" "}
                         <span className="text-white/85 font-semibold tabular-nums">
@@ -874,7 +861,7 @@ const ProgramacaoTab = () => {
                         </span>
                       </p>
                     ) : (
-                      <p className="text-[12px] text-white/50 mt-1.5">Confira a programação completa abaixo.</p>
+                      <p className="text-[12px] text-white/70 mt-1.5">Confira a programação completa abaixo.</p>
                     )}
                   </div>
                 </section>
@@ -927,6 +914,8 @@ const ProgramacaoTab = () => {
             )}
           </div>
 
+          {crossDaySection}
+
           <div className="mt-4">
             {sort === "sport"
               ? visibleSports.map((sport) => (
@@ -938,7 +927,12 @@ const ProgramacaoTab = () => {
                     showActions={dayOffset >= 0}
                   />
                 ))
-              : <TimeSection games={visibleGames} statusById={statusById} showActions={dayOffset >= 0} />}
+              : <TimeSection
+                  games={visibleGames}
+                  statusById={statusById}
+                  showActions={dayOffset >= 0}
+                  collapseEnded={dayOffset >= 0 && status !== "ended" && !search.trim()}
+                />}
           </div>
 
           <AgoraButton enabled={isToday} />

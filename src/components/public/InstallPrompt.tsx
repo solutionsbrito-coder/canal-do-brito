@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download, Share, X } from "lucide-react";
 import {
+  dispatchInstallPromptVisibility,
   INSTALL_ENGAGED_EVENT,
   isIosDevice,
   isStandaloneDisplay,
@@ -73,6 +74,13 @@ export const InstallPrompt = () => {
     dismissedAt,
     now: Date.now(),
   });
+  // Quem flutua no mesmo canto (botão Agora) esconde-se enquanto o
+  // convite está visível, para não empilhar dois elementos fixos.
+  useEffect(() => {
+    dispatchInstallPromptVisibility(visible);
+    return () => dispatchInstallPromptVisibility(false);
+  }, [visible]);
+
   if (!visible) return null;
 
   return (
