@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Bell, BellRing, CalendarPlus, Check, MoreHorizontal, Plus } from "lucide-react";
+import { useState } from "react";
+import { Bell, BellRing, CalendarPlus, Check, MoreHorizontal, Plus, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import type { DailyGame } from "@/hooks/useDailyGames";
 import { usePushSubscription } from "@/hooks/usePushSubscription";
@@ -23,8 +23,14 @@ import {
   NotificationPermissionDialogs,
   type NotificationDialogKind,
 } from "@/components/public/NotificationPermissionDialogs";
-import { renderGameSharePng } from "@/lib/shareCard";
-import { ShareCardButton } from "@/components/public/ShareCardButton";
+import { renderGameSharePng, shareImage } from "@/lib/shareCard";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { loadSegmentEnabled, saveSegmentEnabled, syncSegmentPreferences } from "@/lib/segmentPush";
 import { markInstallEngaged } from "@/lib/installPrompt";
 import { supabase } from "@/integrations/supabase/client";
@@ -83,25 +89,7 @@ export const GameActions = ({ game, showFollow = true }: GameActionsProps) => {
   const { prefs, toggleTeam, toggleCompetition } = useMeuCanal();
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<NotificationDialogKind | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  // Menu ⋯ fecha ao tocar fora ou apertar Esc.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointer = (e: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpen]);
+  const [shareBusy, setShareBusy] = useState(false);
 
   const sport = detectedSport(game);
   const minutesUntil = getMinutesUntilStart(game.game_time, game.date);
@@ -316,7 +304,6 @@ export const GameActions = ({ game, showFollow = true }: GameActionsProps) => {
   const handleFollow = (target: FollowTarget) => {
     const wasFollowed = target.followed;
     target.toggle();
-    setMenuOpen(false);
     if (!wasFollowed && !loadSegmentEnabled()) {
       toast(`Seguindo ${target.label}`, {
         description: "Quer aviso 15 min antes dos jogos? Sem sino em cada jogo.",
@@ -328,8 +315,40 @@ export const GameActions = ({ game, showFollow = true }: GameActionsProps) => {
     }
   };
 
+  // Compartilhar como imagem: mesmo fluxo/toasts do ShareCardButton,
+  // mas como item do menu Radix (o menu fecha ao selecionar e o
+  // resultado chega em toast, acima da BottomNav).
+  const handleShareImage = async () => {
+    if (shareBusy) return;
+    setShareBusy(true);
+    try {
+      const blob = await renderGameSharePng({
+        home_team: game.home_team,
+        away_team: game.away_team || null,
+        date: game.date,
+        game_time: game.game_time,
+        competition: game.competition,
+        channelsText: (game.channels ?? []).join(" • "),
+      });
+      const how = await shareImage(blob, `canal-do-brito-${game.id}.png`);
+      toast.success(
+        how === "shared"
+          ? "Imagem pronta para compartilhar!"
+          : "Imagem baixada — compartilhe no WhatsApp ou Instagram.",
+      );
+    } catch (err) {
+      // AbortError = o visitante fechou o menu de compartilhar: silêncio.
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      toast.error("Não foi possível gerar a imagem. Tente novamente.");
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  // focus:bg-white/10/focus:text-white sobrepõem o focus:bg-accent
+  // padrão dos itens Radix (accent é claro demais sobre o fundo escuro).
   const menuItemClass =
-    "flex w-full min-h-11 items-center gap-2 rounded-lg px-3 text-left text-[13px] font-semibold text-white/85 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60";
+    "flex w-full min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-[13px] font-semibold text-white/85 transition hover:bg-white/10 focus:bg-white/10 focus:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60";
 
   return (
     <div className="mt-2.5 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -357,79 +376,70 @@ export const GameActions = ({ game, showFollow = true }: GameActionsProps) => {
       {/* Ações secundárias no menu ⋯: a fileira inteira em todo card
           pesava numa lista de 60 jogos. O sino (ação de valor) fica
           visível; agenda, imagem e seguir vão para o menu. */}
-      <div className="relative" ref={menuRef}>
-        <button
-          type="button"
-          onClick={() => setMenuOpen((v) => !v)}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          aria-label={`Mais ações para ${game.home_team}`}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-white/80 transition hover:bg-white/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
-        >
-          <MoreHorizontal className="h-5 w-5" aria-hidden />
-        </button>
-        {menuOpen && (
-          <div
-            role="menu"
-            aria-label={`Ações para ${game.home_team}`}
-            className="absolute bottom-full right-0 z-30 mb-1.5 w-[240px] rounded-xl border border-white/12 bg-[#101216] p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)]"
+      {/* Menu Radix em Portal: abre inteiro mesmo em jogo ao vivo/
+          encerrado (sem sino, o ⋯ fica à esquerda do card) — o menu
+          manual absolute era cortado pelo overflow-hidden do card e
+          ficava sob a barra fixa (z-30 < z-40/z-50). align="start"
+          ancora no botão; a colisão do Radix desloca na borda direita. */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Mais ações para ${game.home_team}`}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-white/80 transition hover:bg-white/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
           >
-            {upcoming && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  downloadGameIcs(game);
-                  setMenuOpen(false);
-                }}
-                aria-label={`Adicionar ${game.home_team} à agenda`}
-                className={menuItemClass}
-              >
-                <CalendarPlus className="h-4 w-4 shrink-0" aria-hidden />
-                Adicionar à agenda
-              </button>
-            )}
-            {(upcoming || live) && (
-              <ShareCardButton
-                label="Compartilhar como imagem"
-                filename={`canal-do-brito-${game.id}.png`}
-                className={menuItemClass}
-                render={() =>
-                  renderGameSharePng({
-                    home_team: game.home_team,
-                    away_team: game.away_team || null,
-                    date: game.date,
-                    game_time: game.game_time,
-                    competition: game.competition,
-                    channelsText: (game.channels ?? []).join(" • "),
-                  })
-                }
-              />
-            )}
-            {followTargets.map((target) => (
-              <button
-                key={target.label}
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={target.followed}
-                onClick={() => handleFollow(target)}
-                aria-label={`${target.followed ? "Deixar de seguir" : "Seguir"} ${target.label}`}
-                title={target.followed ? `Você segue ${target.label} neste dispositivo` : `Seguir ${target.label} neste dispositivo`}
-                className={menuItemClass}
-              >
-                {target.followed ? (
-                  <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden />
-                ) : (
-                  <Plus className="h-4 w-4 shrink-0" aria-hidden />
-                )}
-                <span className="min-w-0 truncate">
-                  {target.followed ? "Seguindo" : "Seguir"} {target.label}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+            <MoreHorizontal className="h-5 w-5" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          collisionPadding={8}
+          sideOffset={6}
+          aria-label={`Ações para ${game.home_team}`}
+          className="z-[60] w-[240px] max-w-[calc(100vw-16px)] rounded-xl border-white/12 bg-[#101216] p-1.5 text-white shadow-[0_16px_40px_rgba(0,0,0,0.55)]"
+        >
+          {upcoming && (
+            <DropdownMenuItem
+              onSelect={() => downloadGameIcs(game)}
+              aria-label={`Adicionar ${game.home_team} à agenda`}
+              className={menuItemClass}
+            >
+              <CalendarPlus className="h-4 w-4 shrink-0" aria-hidden />
+              Adicionar à agenda
+            </DropdownMenuItem>
+          )}
+          {(upcoming || live) && (
+            <DropdownMenuItem
+              onSelect={() => void handleShareImage()}
+              disabled={shareBusy}
+              aria-label="Compartilhar como imagem"
+              className={menuItemClass}
+            >
+              <Share2 className="h-4 w-4 shrink-0" aria-hidden />
+              Compartilhar como imagem
+            </DropdownMenuItem>
+          )}
+          {followTargets.map((target) => (
+            <DropdownMenuCheckboxItem
+              key={target.label}
+              checked={target.followed}
+              onCheckedChange={() => handleFollow(target)}
+              aria-label={`${target.followed ? "Deixar de seguir" : "Seguir"} ${target.label}`}
+              title={target.followed ? `Você segue ${target.label} neste dispositivo` : `Seguir ${target.label} neste dispositivo`}
+              className={`${menuItemClass} [&>span:first-child]:hidden`}
+            >
+              {target.followed ? (
+                <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+              ) : (
+                <Plus className="h-4 w-4 shrink-0" aria-hidden />
+              )}
+              <span className="min-w-0 truncate">
+                {target.followed ? "Seguindo" : "Seguir"} {target.label}
+              </span>
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       <NotificationPermissionDialogs
         dialog={dialog}

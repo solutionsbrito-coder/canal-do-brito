@@ -82,8 +82,11 @@ describe("GameCard", () => {
   it("renders reminder bell and ICS button for upcoming games (Lote 1)", () => {
     render(<GameCard game={makeGame()} index={0} />);
     expect(screen.getByLabelText(/me avise 15 min antes/i)).toBeInTheDocument();
-    // Agenda mora no menu ⋯ (card enxuto): abre e confere.
-    fireEvent.click(screen.getByLabelText(/mais ações/i));
+    // Agenda mora no menu ⋯ Radix (card enxuto): abre por teclado
+    // (pointerdown sintético do jsdom não abre) e confere.
+    const trigger = screen.getByLabelText(/mais ações/i);
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "Enter" });
     expect(screen.getByLabelText(/adicionar .* à agenda/i)).toBeInTheDocument();
   });
 

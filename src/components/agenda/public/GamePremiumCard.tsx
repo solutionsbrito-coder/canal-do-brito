@@ -65,6 +65,9 @@ export const GamePremiumCard = ({ game, index, showSport = false, showActions = 
         ended ? "opacity-70" : ""
       }`}
       style={{
+        // Fora da tela, o navegador pula o render do card (lista longa).
+        contentVisibility: "auto",
+        containIntrinsicSize: "auto 160px",
         borderColor: live ? "rgba(255,59,59,0.35)" : soon ? "rgba(251,191,36,0.25)" : "rgba(255,255,255,0.08)",
         boxShadow: live ? "0 0 20px rgba(255,59,59,0.12)" : undefined,
       }}

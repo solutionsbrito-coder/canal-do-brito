@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import type { DailyGame } from "@/hooks/useDailyGames";
 import type { GameStatus } from "@/lib/gameUtils";
 import { getMinutesUntilStart, sortByEffectiveStart } from "@/lib/gameUtils";
@@ -11,6 +12,12 @@ interface Props {
   statusById?: Map<string, GameStatus>;
   /** Ações nos cards (ontem é só leitura). */
   showActions?: boolean;
+  /**
+   * Recolhe a faixa "Encerrados" atrás de um botão (fechada de início),
+   * para os jogos que ainda vão acontecer aparecerem primeiro. Falso/
+   * ausente = comportamento atual (tudo expandido).
+   */
+  collapseEnded?: boolean;
 }
 
 type Group = { key: string; label: string; emoji: string; hint?: string; games: DailyGame[] };
@@ -37,7 +44,8 @@ function bucketOf(g: DailyGame, status: GameStatus): { key: string; label: strin
 const BUCKET_ORDER = ["now", "next", "later", "ended"];
 
 /** Lista cronológica: ao vivo primeiro, depois do mais próximo ao mais distante. */
-export const TimeSection = ({ games, statusById, showActions = true }: Props) => {
+export const TimeSection = ({ games, statusById, showActions = true, collapseEnded = false }: Props) => {
+  const [endedExpanded, setEndedExpanded] = useState(false);
   const groups = useMemo(() => {
     const out: Group[] = [];
     for (const g of games) {
@@ -61,7 +69,10 @@ export const TimeSection = ({ games, statusById, showActions = true }: Props) =>
 
   return (
     <>
-      {groups.map((grp) => (
+      {groups.map((grp) => {
+        const collapsible = collapseEnded && grp.key === "ended";
+        const expanded = !collapsible || endedExpanded;
+        return (
         <section
           key={grp.key}
           className="mb-6 scroll-mt-[calc(var(--agenda-sticky-offset,54px)+8px)]"
@@ -70,22 +81,52 @@ export const TimeSection = ({ games, statusById, showActions = true }: Props) =>
             ? { "data-agora-target": grp.key }
             : {})}
         >
-          <SectionHeader
-            emoji={grp.emoji}
-            label={grp.label}
-            count={grp.games.length}
-            hint={grp.hint}
-            labelClassName={
-              grp.key === "now" ? "text-[#ff3b3b]" : grp.key === "ended" ? "text-white/70" : "text-white"
-            }
-          />
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-            {grp.games.map((g, i) => (
-              <GamePremiumCard key={g.id} game={g} index={i} showSport showActions={showActions} />
-            ))}
-          </div>
+          {collapsible ? (
+            <h2
+              data-section-header
+              className="sticky top-[var(--agenda-sticky-offset,54px)] z-30 mb-2.5 bg-background"
+              style={{ fontFamily: "Bebas Neue, sans-serif" }}
+            >
+              <button
+                type="button"
+                aria-expanded={endedExpanded}
+                aria-label={`${grp.label}, ${grp.games.length} ${grp.games.length === 1 ? "jogo" : "jogos"}`}
+                onClick={() => setEndedExpanded((v) => !v)}
+                className="flex w-full min-h-11 items-center gap-2 py-1.5 text-left text-[20px] uppercase tracking-wide focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
+              >
+                <span className="text-[22px] leading-none" aria-hidden>{grp.emoji}</span>
+                <span className="text-white/70">{grp.label}</span>
+                <span className="text-white/65 text-xs normal-case tracking-normal font-normal">
+                  · {grp.games.length} {grp.games.length === 1 ? "jogo" : "jogos"}
+                  {grp.hint ? ` · ${grp.hint}` : ""}
+                </span>
+                <ChevronDown
+                  className={`ml-auto h-5 w-5 shrink-0 text-white/70 transition-transform motion-reduce:transition-none ${endedExpanded ? "rotate-180" : ""}`}
+                  aria-hidden
+                />
+              </button>
+            </h2>
+          ) : (
+            <SectionHeader
+              emoji={grp.emoji}
+              label={grp.label}
+              count={grp.games.length}
+              hint={grp.hint}
+              labelClassName={
+                grp.key === "now" ? "text-[#ff3b3b]" : grp.key === "ended" ? "text-white/70" : "text-white"
+              }
+            />
+          )}
+          {expanded && (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+              {grp.games.map((g, i) => (
+                <GamePremiumCard key={g.id} game={g} index={i} showSport showActions={showActions} />
+              ))}
+            </div>
+          )}
         </section>
-      ))}
+        );
+      })}
     </>
   );
 };
