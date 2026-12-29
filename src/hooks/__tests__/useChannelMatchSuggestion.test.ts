@@ -17,6 +17,8 @@ const orphan = (name: string): DiscoveredChannel => ({
   name,
   normalized: normalizeChannelName(name),
   count: 1,
+  countToday: 0,
+  count7d: 1,
   isBuiltin: false,
   isOrphan: true,
 });

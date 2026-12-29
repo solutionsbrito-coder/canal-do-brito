@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, Tv, Film, Trophy, Star, Smartphone, Monitor, Tablet, Laptop, Zap, CheckCircle2, Gift, AlertTriangle, MessageCircle } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useSettings } from "@/hooks/useSettings";
+import { parseAssinarChannels, type AssinarChannelTile } from "@/lib/assinarChannels";
 import logo from "@/assets/canal_do_brito_logo.png";
 
 // Logos oficiais (SVG glyphs do simple-icons + wordmarks gerados com fundo da marca)
@@ -27,42 +28,59 @@ import goatLogo         from "@/assets/brand-logos/goat.png";
 import spaceLogo        from "@/assets/brand-logos/space.png";
 import globoplayLogo    from "@/assets/brand-logos/globoplay.png";
 
-type ChannelTileItem = {
-  name: string;
-  /** URL do SVG/PNG da logo (já contém fundo da marca) */
-  logo: string;
-};
+type ChannelTileItem = AssinarChannelTile;
+
+const tile = (name: string, logo: string): ChannelTileItem => ({
+  name,
+  logo,
+  fallbackLogo: logo,
+});
 
 const STREAMING_APPS: ChannelTileItem[] = [
-  { name: "Netflix",     logo: netflixLogo },
-  { name: "Prime Video", logo: primevideoLogo },
-  { name: "Disney+",     logo: disneyplusLogo },
-  { name: "Max",         logo: maxLogo },
-  { name: "Globoplay",   logo: globoplayLogo },
-  { name: "Paramount+",  logo: paramountLogo },
-  { name: "Apple TV+",   logo: appletvLogo },
-  { name: "Starz",       logo: starzLogo },
+  tile("Netflix", netflixLogo),
+  tile("Prime Video", primevideoLogo),
+  tile("Disney+", disneyplusLogo),
+  tile("Max", maxLogo),
+  tile("Globoplay", globoplayLogo),
+  tile("Paramount+", paramountLogo),
+  tile("Apple TV+", appletvLogo),
+  tile("Starz", starzLogo),
 ];
 
 const DEFAULT_TV_CHANNELS: ChannelTileItem[] = [
-  { name: "ESPN",       logo: espnLogo },
-  { name: "SporTV",     logo: sportvLogo },
-  { name: "Globo",      logo: globoLogo },
-  { name: "Premiere",   logo: premiereLogo },
-  { name: "TNT Sports", logo: tntsportsLogo },
-  { name: "Band",       logo: bandLogo },
-  { name: "CazéTV",     logo: cazetvLogo },
-  { name: "Record",     logo: recordLogo },
-  { name: "Canal GOAT", logo: goatLogo },
-  { name: "Space",      logo: spaceLogo },
-  { name: "DAZN",       logo: daznLogo },
-  { name: "YouTube",    logo: youtubeLogo },
+  tile("ESPN", espnLogo),
+  tile("SporTV", sportvLogo),
+  tile("Globo", globoLogo),
+  tile("Premiere", premiereLogo),
+  tile("TNT Sports", tntsportsLogo),
+  tile("Band", bandLogo),
+  tile("CazéTV", cazetvLogo),
+  tile("Record", recordLogo),
+  tile("Canal GOAT", goatLogo),
+  tile("Space", spaceLogo),
+  tile("DAZN", daznLogo),
+  tile("YouTube", youtubeLogo),
 ];
 
 const buildMarqueeItems = (channels: ChannelTileItem[]) => {
   const base = [...STREAMING_APPS, ...channels];
   // Exatamente 2 cópias — necessário para o keyframe translateX(-50%) fazer loop perfeito sem saltos.
   return [...base, ...base];
+};
+
+/** Logo do tile; se a informada no admin falhar (404), cai para o fallback. */
+const ChannelTileImg = ({ item }: { item: ChannelTileItem }) => {
+  const [failed, setFailed] = useState(false);
+  return (
+    <img
+      src={failed ? item.fallbackLogo : item.logo}
+      alt={`Logo ${item.name}`}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+      className="max-w-[80%] max-h-[80%] w-auto h-auto object-contain block"
+    />
+  );
 };
 
 const WA_NUMBER = "5511940759046";
@@ -120,27 +138,12 @@ const Assinar = () => {
   const { h, m, s } = useCountdown();
   const { data: settings } = useSettings();
 
-  const tvChannels = useMemo<ChannelTileItem[]>(() => {
-    const raw = settings?.tv_channels;
-    if (!raw) return DEFAULT_TV_CHANNELS;
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length) {
-        const mapped: ChannelTileItem[] = parsed
-          .map((c: Partial<ChannelTileItem>): ChannelTileItem => {
-            // Tenta resolver logo a partir do nome no mapa de defaults
-            const fallback = DEFAULT_TV_CHANNELS.find((d) => d.name === c.name);
-            return {
-              name: c.name || "",
-              logo: c.logo || fallback?.logo || globoLogo,
-            };
-          })
-          .filter((c) => c.name);
-        if (mapped.length) return mapped;
-      }
-    } catch {/* fallback */}
-    return DEFAULT_TV_CHANNELS;
-  }, [settings?.tv_channels]);
+  // Contrato do admin: itens { name, domain, localLogo } em tv_channels.
+  // A resolução (localLogo/domain/defaults) vive em lib/assinarChannels.
+  const tvChannels = useMemo<ChannelTileItem[]>(
+    () => parseAssinarChannels(settings?.tv_channels, DEFAULT_TV_CHANNELS, globoLogo),
+    [settings?.tv_channels],
+  );
 
   const marqueeItems = useMemo(() => buildMarqueeItems(tvChannels), [tvChannels]);
 
@@ -265,13 +268,7 @@ const Assinar = () => {
               {marqueeItems.map((item, i) => (
                 <div key={`tile-${item.name}-${i}`} className="flex flex-col items-center gap-2 shrink-0">
                   <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl border border-white/10 shadow-[0_4px_12px_-6px_rgba(0,0,0,0.6)] overflow-hidden relative bg-white flex items-center justify-center">
-                    <img
-                      src={item.logo}
-                      alt={`Logo ${item.name}`}
-                      loading="lazy"
-                      decoding="async"
-                      className="max-w-[80%] max-h-[80%] w-auto h-auto object-contain block"
-                    />
+                    <ChannelTileImg item={item} />
                   </div>
                   <span className="text-[9px] font-body font-semibold text-center w-16 sm:w-[72px] leading-tight text-muted-foreground">
                     {item.name}

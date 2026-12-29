@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { mappingHasLogo } from "@/lib/channelResolver";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -25,14 +25,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Pencil, Trash2, Plus, Search, AlertTriangle, RefreshCcw, CheckCircle2, Sparkles, GripVertical, Eye, BellOff, Link2, Wand2 } from "lucide-react";
+import { Pencil, Trash2, Plus, Search, AlertTriangle, RefreshCcw, CheckCircle2, Sparkles, GripVertical, Eye, BellOff, Link2, Wand2, ChevronDown, Wrench, ImageOff } from "lucide-react";
 import { toast } from "sonner";
 import { LOGO_OPTIONS, LOGO_REGISTRY, normalizeChannelName, type LogoKey } from "@/components/public/channelLogos";
-import { ChannelBadge, BUILTIN_CHANNEL_MAP } from "@/components/public/ChannelBadge";
+import { ChannelBadge, ChannelBadgeStatic, BUILTIN_CHANNEL_MAP } from "@/components/public/ChannelBadge";
 import { CHANNEL_MAPPINGS_QK, CHANNEL_ALIASES_QK, type ChannelMapping, type ChannelAlias } from "@/hooks/useChannelMappings";
 import { useDiscoveredChannels, type DiscoveredChannel } from "@/hooks/useDiscoveredChannels";
+import { useBrokenLogos, mappingLogoBroken } from "@/hooks/useBrokenLogos";
+import { suggestLibraryLogos } from "@/lib/logoSuggestion";
+import { useFilterRow } from "@/components/agenda/public/useFilterRow";
 import { useChannelMatchSuggestions, type ChannelMatchSuggestion } from "@/hooks/useChannelMatchSuggestion";
 import { ChannelLogoUpload } from "@/components/admin/ChannelLogoUpload";
 import { ChannelPreviewStage } from "@/components/admin/ChannelPreviewStage";
@@ -80,13 +82,22 @@ type FormState = {
   initial_aliases: string;
 };
 
-export type ChannelStatusFilter = "todos" | "sem-logo" | "com-logo" | "conflitos" | "inativos";
+export type ChannelStatusFilter = "todos" | "sem-logo" | "com-logo" | "logo-quebrada" | "conflitos" | "inativos";
 const STATUS_FILTERS: Array<{ value: ChannelStatusFilter; label: string }> = [
   { value: "todos", label: "Todos" },
   { value: "sem-logo", label: "Sem logo" },
   { value: "com-logo", label: "Com logo" },
+  { value: "logo-quebrada", label: "Logo quebrada" },
   { value: "conflitos", label: "Conflitos" },
   { value: "inativos", label: "Inativos" },
+];
+
+export type ChannelSortMode = "manual" | "nome" | "usados" | "recentes";
+const SORT_MODES: Array<{ value: ChannelSortMode; label: string }> = [
+  { value: "manual", label: "Ordem manual" },
+  { value: "nome", label: "Nome (A–Z)" },
+  { value: "usados", label: "Mais usados (90d)" },
+  { value: "recentes", label: "Editados recentemente" },
 ];
 
 const EMPTY_FORM: FormState = {
@@ -138,7 +149,20 @@ const AdminCanaisLogos = () => {
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [mergeTarget, setMergeTarget] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<ChannelStatusFilter>("todos");
+  const [typeFilter, setTypeFilter] = useState<"todos" | ChannelType>("todos");
+  const [sortMode, setSortMode] = useState<ChannelSortMode>("manual");
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [logoSearch, setLogoSearch] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
+  /** Usuário já escolheu uma aba manualmente (desliga a aba inicial inteligente). */
+  const tabTouched = useRef(false);
+  const selectTab = (t: typeof tab) => {
+    tabTouched.current = true;
+    setTab(t);
+  };
+  const tabRow = useFilterRow(tab);
+  const statusRow = useFilterRow(statusFilter);
+  const typeRow = useFilterRow(typeFilter);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -158,7 +182,16 @@ const AdminCanaisLogos = () => {
     },
   });
 
-  const discovered = useDiscoveredChannels();
+  // Logos personalizadas que falharam ao carregar (só falha definitiva).
+  const { brokenUrls, checking: checkingLogos } = useBrokenLogos(
+    (rows ?? []).map((r) => r.custom_logo_url),
+  );
+  const brokenCount = useMemo(
+    () => (rows ?? []).filter((r) => mappingLogoBroken(r, brokenUrls)).length,
+    [rows, brokenUrls],
+  );
+
+  const discovered = useDiscoveredChannels(undefined, brokenUrls);
 
   const { data: allAliases } = useQuery({
     queryKey: [...CHANNEL_ALIASES_QK, "all-admin"],
@@ -209,6 +242,23 @@ const AdminCanaisLogos = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
+  // Aba inicial inteligente: sem órfãos, abre direto em Cadastrados (quem
+  // entra para gerenciar o catálogo não cai numa lista vazia). Deep-link
+  // ?filtro= e escolha manual do usuário têm prioridade.
+  useEffect(() => {
+    if (tabTouched.current || discovered.isLoading) return;
+    if (searchParams.get("filtro")) return;
+    if (discovered.orphans.length === 0) setTab("custom");
+  }, [discovered.isLoading, discovered.orphans.length, searchParams]);
+
+  const openToolsAndPreview = (name: string) => {
+    setPreviewChannel(name);
+    setToolsOpen(true);
+    window.setTimeout(() => {
+      document.getElementById("preview-stage")?.scrollIntoView({ behavior: "smooth" });
+    }, 60);
+  };
 
   const upsert = useMutation({
     mutationFn: async (f: FormState) => {
@@ -288,16 +338,83 @@ const AdminCanaisLogos = () => {
     },
   });
 
-  const remove = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("channel_logo_mappings").delete().eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("Removido");
+  const restoreDeleted = async (row: ChannelMapping, aliases: string[]) => {
+    try {
+      const payload = {
+        name: row.name,
+        name_normalized: row.name_normalized,
+        logo_key: row.logo_key,
+        short: row.short ?? null,
+        active: row.active,
+        custom_logo_url: row.custom_logo_url ?? null,
+        light_chip: !!row.light_chip,
+        sort_order: row.sort_order ?? 0,
+        channel_type: row.channel_type ?? null,
+        primary_color: row.primary_color ?? null,
+      };
+      // Tenta restaurar com o mesmo id (apelidos voltam apontando certo);
+      // se o banco recusar, cria um cadastro novo e reaponta os apelidos.
+      let mappingId = row.id;
+      const { error: idErr } = await supabase
+        .from("channel_logo_mappings")
+        .insert({ id: row.id, ...payload });
+      if (idErr) {
+        const { data: created, error } = await supabase
+          .from("channel_logo_mappings")
+          .insert(payload)
+          .select("id")
+          .single();
+        if (error) throw error;
+        mappingId = created.id;
+      }
+      const aliasRows = aliases
+        .map((alias) => ({
+          mapping_id: mappingId,
+          alias,
+          alias_normalized: normalizeChannelName(alias),
+        }))
+        .filter((a) => a.alias_normalized);
+      if (aliasRows.length) {
+        const { error: aErr } = await supabase
+          .from("channel_aliases")
+          .upsert(aliasRows, { onConflict: "alias_normalized" });
+        if (aErr) throw aErr;
+      }
       qc.invalidateQueries({ queryKey: ["channel_logo_mappings_admin"] });
       qc.invalidateQueries({ queryKey: CHANNEL_MAPPINGS_QK });
+      qc.invalidateQueries({ queryKey: CHANNEL_ALIASES_QK });
       qc.invalidateQueries({ queryKey: ["discovered-channels"] });
+      toast.success(`"${row.name}" restaurado`);
+    } catch (e: any) {
+      toast.error(e?.message ?? "Erro ao restaurar o canal");
+    }
+  };
+
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      // Snapshot para o "Desfazer" (canal + apelidos).
+      const row = (rows ?? []).find((r) => r.id === id);
+      const aliases = row ? aliasInfo.byMapping.get(row.id) ?? [] : [];
+      const { error } = await supabase.from("channel_logo_mappings").delete().eq("id", id);
+      if (error) throw error;
+      return { row, aliases };
+    },
+    onSuccess: ({ row, aliases }) => {
+      qc.invalidateQueries({ queryKey: ["channel_logo_mappings_admin"] });
+      qc.invalidateQueries({ queryKey: CHANNEL_MAPPINGS_QK });
+      qc.invalidateQueries({ queryKey: CHANNEL_ALIASES_QK });
+      qc.invalidateQueries({ queryKey: ["discovered-channels"] });
+      if (row) {
+        toast.success(`"${row.name}" removido`, {
+          action: {
+            label: "Desfazer",
+            onClick: () => void restoreDeleted(row, aliases),
+          },
+          duration: 10_000,
+        });
+      } else {
+        toast.success("Removido");
+      }
     },
     onError: (e: any) => toast.error(e.message ?? "Erro ao remover"),
   });
@@ -581,36 +698,63 @@ const AdminCanaisLogos = () => {
     if (tab === "orphans") return filterByQuery(discovered.orphans);
     if (tab === "all") return filterByQuery(discovered.all.filter((i) => !i.isOrphan));
     if (tab === "custom") {
+      const discoveredByNorm = new Map(discovered.all.map((d) => [d.normalized, d]));
       const list: DiscoveredChannel[] = (rows ?? [])
         .filter((r) => {
+          if (typeFilter !== "todos" && (r.channel_type ?? "outro") !== typeFilter) return false;
           if (statusFilter === "sem-logo") return !mappingHasLogo(r);
-          if (statusFilter === "com-logo") return mappingHasLogo(r);
+          if (statusFilter === "com-logo") return mappingHasLogo(r) && !mappingLogoBroken(r, brokenUrls);
+          if (statusFilter === "logo-quebrada") return mappingLogoBroken(r, brokenUrls);
           if (statusFilter === "conflitos") return aliasInfo.conflicts.has(r.id);
           if (statusFilter === "inativos") return !r.active;
           return true;
         })
-        .map((r) => ({
-          name: r.name,
-          normalized: r.name_normalized,
-          count: discovered.all.find((d) => d.normalized === r.name_normalized)?.count ?? 0,
-          mapping: r,
-          isBuiltin: false,
-          isOrphan: false,
-        }));
-      if (!q) return list;
-      // Busca por nome OU apelido
-      return list.filter((i) => matches(i.name) || (aliasInfo.byMapping.get(i.mapping!.id) ?? []).some(matches));
+        .map((r) => {
+          const d = discoveredByNorm.get(r.name_normalized);
+          return {
+            name: r.name,
+            normalized: r.name_normalized,
+            count: d?.count ?? 0,
+            countToday: d?.countToday ?? 0,
+            count7d: d?.count7d ?? 0,
+            mapping: r,
+            isBuiltin: false,
+            isOrphan: false,
+          };
+        });
+      const searched = !q
+        ? list
+        : // Busca por nome OU apelido
+          list.filter((i) => matches(i.name) || (aliasInfo.byMapping.get(i.mapping!.id) ?? []).some(matches));
+      if (sortMode === "nome") searched.sort((a, b) => a.name.localeCompare(b.name));
+      else if (sortMode === "usados")
+        searched.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+      else if (sortMode === "recentes")
+        searched.sort((a, b) =>
+          (b.mapping?.updated_at ?? "").localeCompare(a.mapping?.updated_at ?? ""),
+        );
+      // "manual": mantém a ordem de sort_order vinda da consulta (arrastável).
+      return searched;
     }
     return filterByQuery(
-      builtinList.map<DiscoveredChannel>((b) => ({
-        name: b.name,
-        normalized: normalizeChannelName(b.name),
-        count: discovered.all.find((d) => d.normalized === normalizeChannelName(b.name))?.count ?? 0,
-        isBuiltin: true,
-        isOrphan: false,
-      }))
+      builtinList.map<DiscoveredChannel>((b) => {
+        const d = discovered.all.find((x) => x.normalized === normalizeChannelName(b.name));
+        return {
+          name: b.name,
+          normalized: normalizeChannelName(b.name),
+          count: d?.count ?? 0,
+          countToday: d?.countToday ?? 0,
+          count7d: d?.count7d ?? 0,
+          isBuiltin: true,
+          isOrphan: false,
+        };
+      })
     );
-  }, [tab, search, discovered, rows, builtinList, statusFilter, aliasInfo]);
+  }, [tab, search, discovered, rows, builtinList, statusFilter, typeFilter, sortMode, brokenUrls, aliasInfo]);
+
+  /** Arrastar só faz sentido na ordem manual, sem busca/filtro escondendo itens. */
+  const dragEnabled =
+    sortMode === "manual" && !search && statusFilter === "todos" && typeFilter === "todos";
 
   const coverage = discovered.coverage ?? 100;
   const topOrphans = discovered.topOrphans ?? [];
@@ -636,7 +780,7 @@ const AdminCanaisLogos = () => {
                 qc.invalidateQueries({ queryKey: CHANNEL_ALIASES_QK }),
               ]);
               await discovered.refetch();
-              setTab("orphans");
+              selectTab("orphans");
               toast.success("Lista atualizada");
             }}
             disabled={discovered.isLoading}
@@ -658,26 +802,26 @@ const AdminCanaisLogos = () => {
           icon={<Sparkles className="h-4 w-4" />}
           label="Detectados (90d)"
           value={stats.discovered}
-          onClick={() => setTab("all")}
+          onClick={() => selectTab("all")}
         />
         <StatCard
           icon={<CheckCircle2 className="h-4 w-4 text-emerald-400" />}
           label="Personalizados"
           value={stats.mapped}
-          onClick={() => setTab("custom")}
+          onClick={() => selectTab("custom")}
         />
         <StatCard
           icon={<CheckCircle2 className="h-4 w-4 text-sky-400" />}
           label="Built-in"
           value={stats.builtin}
-          onClick={() => setTab("builtin")}
+          onClick={() => selectTab("builtin")}
         />
         <StatCard
           icon={<AlertTriangle className="h-4 w-4 text-amber-400" />}
           label="Sem logo"
           value={stats.orphans}
           highlight={stats.orphans > 0}
-          onClick={() => setTab("orphans")}
+          onClick={() => selectTab("orphans")}
           sub={stats.suggested > 0 ? `${stats.suggested} provável${stats.suggested > 1 ? "is" : ""} variante${stats.suggested > 1 ? "s" : ""}` : undefined}
         />
       </div>
@@ -686,7 +830,12 @@ const AdminCanaisLogos = () => {
       <div className="rounded-lg border border-border/50 bg-card/40 p-4 space-y-2">
         <div className="flex items-center justify-between gap-2 text-sm">
           <span className="font-semibold">Cobertura de logos</span>
-          <span className="tabular-nums font-bold text-primary">{coverage}%</span>
+          <span className="flex items-center gap-2">
+            {checkingLogos && (
+              <span className="text-[11px] text-muted-foreground">verificando logos…</span>
+            )}
+            <span className="tabular-nums font-bold text-primary">{coverage}%</span>
+          </span>
         </div>
         <div
           className="h-2 w-full overflow-hidden rounded-full bg-muted/40"
@@ -708,18 +857,30 @@ const AdminCanaisLogos = () => {
               <button
                 key={o.normalized}
                 onClick={() => openNew(o.name)}
-                className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-500/20"
+                className="inline-flex min-h-9 items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-100 hover:bg-amber-500/20"
               >
                 {o.name} · {o.count}
               </button>
             ))}
           </div>
         )}
+        {brokenCount > 0 && (
+          <button
+            onClick={() => {
+              selectTab("custom");
+              setStatusFilter("logo-quebrada");
+            }}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/20"
+          >
+            <ImageOff className="h-3.5 w-3.5" />
+            {brokenCount} logo{brokenCount > 1 ? "s" : ""} quebrada{brokenCount > 1 ? "s" : ""} — toque para corrigir
+          </button>
+        )}
       </div>
 
       {stats.orphans > 0 && (
         <button
-          onClick={() => setTab("orphans")}
+          onClick={() => selectTab("orphans")}
           className="w-full rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-left text-sm text-amber-200 hover:bg-amber-500/15 transition min-h-11"
         >
           <span className="font-bold">⚠ {stats.orphans} canal{stats.orphans > 1 ? "is" : ""} sem logo</span>{" "}
@@ -728,33 +889,59 @@ const AdminCanaisLogos = () => {
       )}
 
 
-      {/* Teste de matching */}
-      <div className="rounded-lg border border-border/50 bg-card/40 p-4 space-y-3">
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <Search className="h-4 w-4 text-primary" /> Teste de matching
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Cole o nome de um canal exatamente como vem do parser e veja qual badge aparece agora.
-        </p>
-        <div className="flex flex-wrap items-center gap-3">
-          <Input
-            value={testName}
-            onChange={(e) => setTestName(e.target.value)}
-            placeholder="Ex: Bandsports HD"
-            className="max-w-xs"
+      {/* Ferramentas ocasionais recolhidas: a lista fica acima da dobra. */}
+      <div className="rounded-lg border border-border/50 bg-card/40">
+        <button
+          type="button"
+          aria-expanded={toolsOpen}
+          onClick={() => setToolsOpen((v) => !v)}
+          className="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left text-sm font-semibold"
+        >
+          <Wrench className="h-4 w-4 text-primary" /> Ferramentas
+          <span className="text-xs font-normal text-muted-foreground">
+            Teste de matching e preview
+          </span>
+          <ChevronDown
+            className={`ml-auto h-4 w-4 text-muted-foreground transition-transform ${toolsOpen ? "rotate-180" : ""}`}
           />
-          {testName.trim() && <ChannelBadge name={testName.trim()} size="md" />}
-        </div>
-      </div>
+        </button>
+        {toolsOpen && (
+          <div className="space-y-4 px-4 pb-4">
+            {/* Teste de matching */}
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <Search className="h-4 w-4 text-primary" /> Teste de matching
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Cole o nome de um canal exatamente como vem do parser e veja qual badge aparece agora.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <Input
+                  value={testName}
+                  onChange={(e) => setTestName(e.target.value)}
+                  placeholder="Ex: Bandsports HD"
+                  className="max-w-xs"
+                />
+                {testName.trim() && <ChannelBadge name={testName.trim()} size="md" />}
+              </div>
+            </div>
 
-      {/* Preview ao vivo */}
-      <div id="preview-stage">
-        <ChannelPreviewStage value={previewChannel} onChange={setPreviewChannel} />
+            {/* Preview ao vivo */}
+            <div id="preview-stage">
+              <ChannelPreviewStage value={previewChannel} onChange={setPreviewChannel} />
+            </div>
+          </div>
+        )}
       </div>
       <div className="space-y-3">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
+        <Tabs value={tab} onValueChange={(v) => selectTab(v as typeof tab)}>
           <div className="flex flex-col gap-2">
-            <div className="-mx-1 overflow-x-auto px-1">
+            <div
+              ref={tabRow.ref}
+              style={tabRow.style}
+              onScroll={tabRow.onScroll}
+              className="-mx-1 overflow-x-auto px-1"
+            >
               <TabsList className="w-max">
                 <TabsTrigger value="orphans" className="gap-2">
                   Sem logo
@@ -787,13 +974,22 @@ const AdminCanaisLogos = () => {
               />
             </div>
             {tab === "custom" && (
-              <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5" role="radiogroup" aria-label="Filtrar canais cadastrados">
+              <>
+              <div
+                ref={statusRow.ref}
+                style={statusRow.style}
+                onScroll={statusRow.onScroll}
+                className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5"
+                role="radiogroup"
+                aria-label="Filtrar canais cadastrados"
+              >
                 {STATUS_FILTERS.map((f) => {
                   const active = statusFilter === f.value;
                   const count =
                     f.value === "todos" ? rows?.length ?? 0 :
                     f.value === "sem-logo" ? (rows ?? []).filter((r) => !mappingHasLogo(r)).length :
-                    f.value === "com-logo" ? (rows ?? []).filter((r) => mappingHasLogo(r)).length :
+                    f.value === "com-logo" ? (rows ?? []).filter((r) => mappingHasLogo(r) && !mappingLogoBroken(r, brokenUrls)).length :
+                    f.value === "logo-quebrada" ? brokenCount :
                     f.value === "conflitos" ? aliasInfo.conflicts.size :
                     (rows ?? []).filter((r) => !r.active).length;
                   return (
@@ -803,7 +999,7 @@ const AdminCanaisLogos = () => {
                       role="radio"
                       aria-checked={active}
                       onClick={() => setStatusFilter(f.value)}
-                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 min-h-9 text-xs font-semibold transition-colors ${
+                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 min-h-11 text-xs font-semibold transition-colors ${
                         active
                           ? "border-primary/60 bg-primary/15 text-primary"
                           : "border-border/50 bg-card/30 text-muted-foreground hover:text-foreground"
@@ -815,6 +1011,61 @@ const AdminCanaisLogos = () => {
                   );
                 })}
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  ref={typeRow.ref}
+                  style={typeRow.style}
+                  onScroll={typeRow.onScroll}
+                  className="flex flex-1 gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5"
+                  role="radiogroup"
+                  aria-label="Filtrar por tipo de canal"
+                >
+                  {[{ value: "todos" as const, label: "Todos os tipos" }, ...CHANNEL_TYPES].map((t) => {
+                    const active = typeFilter === t.value;
+                    const count =
+                      t.value === "todos"
+                        ? rows?.length ?? 0
+                        : (rows ?? []).filter((r) => (r.channel_type ?? "outro") === t.value).length;
+                    if (t.value !== "todos" && count === 0) return null;
+                    return (
+                      <button
+                        key={t.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setTypeFilter(t.value)}
+                        className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 min-h-11 text-xs font-semibold transition-colors ${
+                          active
+                            ? "border-primary/60 bg-primary/15 text-primary"
+                            : "border-border/50 bg-card/30 text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {t.label}
+                        <span className="text-[10px] opacity-70 tabular-nums">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                  Ordenar
+                  <select
+                    aria-label="Ordenar canais cadastrados"
+                    value={sortMode}
+                    onChange={(e) => setSortMode(e.target.value as ChannelSortMode)}
+                    className="h-11 rounded-md border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    {SORT_MODES.map((s) => (
+                      <option key={s.value} value={s.value}>{s.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {!dragEnabled && sortMode === "manual" && (
+                <p className="text-[11px] text-muted-foreground">
+                  Arrastar para reordenar fica disponível sem busca/filtro ativo.
+                </p>
+              )}
+              </>
             )}
           </div>
 
@@ -893,14 +1144,14 @@ const AdminCanaisLogos = () => {
                     <Plus className="h-3.5 w-3.5" /> Cadastrar canal
                   </Button>
                 ) : tab !== "orphans" ? (
-                  <Button size="sm" variant="outline" onClick={() => { setSearch(""); setStatusFilter("todos"); }} className="min-h-11">
+                  <Button size="sm" variant="outline" onClick={() => { setSearch(""); setStatusFilter("todos"); setTypeFilter("todos"); }} className="min-h-11">
                     Limpar filtros
                   </Button>
                 ) : null}
               </div>
             ) : tab === "custom" ? (
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                <SortableContext items={(rows ?? []).map((r) => r.id)} strategy={verticalListSortingStrategy}>
+                <SortableContext items={visibleCards.map((c) => c.mapping!.id)} strategy={verticalListSortingStrategy}>
                   <div className="space-y-2">
                     {visibleCards.map((c) =>
                       c.mapping ? (
@@ -910,6 +1161,8 @@ const AdminCanaisLogos = () => {
                           channel={c}
                           aliases={aliasInfo.byMapping.get(c.mapping.id) ?? []}
                           conflict={aliasInfo.conflicts.has(c.mapping.id)}
+                          broken={mappingLogoBroken(c.mapping, brokenUrls)}
+                          draggable={dragEnabled}
                           onEdit={() => openEdit(c.mapping!)}
                           onDelete={() =>
                             setConfirm({
@@ -918,10 +1171,7 @@ const AdminCanaisLogos = () => {
                               name: c.mapping!.name,
                             })
                           }
-                          onPreview={() => {
-                            setPreviewChannel(c.name);
-                            document.getElementById("preview-stage")?.scrollIntoView({ behavior: "smooth" });
-                          }}
+                          onPreview={() => openToolsAndPreview(c.name)}
                         />
                       ) : null
                     )}
@@ -956,10 +1206,7 @@ const AdminCanaisLogos = () => {
                           });
                         }
                       }}
-                      onPreview={() => {
-                        setPreviewChannel(c.name);
-                        document.getElementById("preview-stage")?.scrollIntoView({ behavior: "smooth" });
-                      }}
+                      onPreview={() => openToolsAndPreview(c.name)}
                     />
                   );
                 })}
@@ -995,38 +1242,82 @@ const AdminCanaisLogos = () => {
 
             <div className="space-y-2">
               <Label>Logo</Label>
+              {form.logo_key === "none" && !form.custom_logo_url && form.name.trim().length >= 3 && (() => {
+                const suggestions = suggestLibraryLogos(form.name);
+                if (!suggestions.length) return null;
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-muted-foreground">Sugestões da biblioteca:</span>
+                    {suggestions.map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        onClick={() => {
+                          setForm((f) => ({ ...f, logo_key: s.key, custom_logo_url: null }));
+                          setLogoTab("registry");
+                        }}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/20"
+                        aria-label={`Usar logo ${s.label}`}
+                      >
+                        <img src={s.src} alt="" className="h-5 w-5 object-contain" />
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
               <Tabs value={logoTab} onValueChange={(v) => setLogoTab(v as typeof logoTab)}>
                 <TabsList className="grid grid-cols-2 w-full">
                   <TabsTrigger value="registry">Da biblioteca</TabsTrigger>
                   <TabsTrigger value="upload">Upload personalizado</TabsTrigger>
                 </TabsList>
                 <TabsContent value="registry" className="mt-3 space-y-2">
-                  <Select
-                    value={form.logo_key}
-                    onValueChange={(v) =>
-                      setForm((f) => ({ ...f, logo_key: v as LogoKey, custom_logo_url: null }))
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-72">
-                      {LOGO_OPTIONS.map((o) => (
-                        <SelectItem key={o.key} value={o.key}>
-                          <div className="flex items-center gap-2">
-                            {o.key !== "none" && (
-                              <img
-                                src={LOGO_REGISTRY[o.key as keyof typeof LOGO_REGISTRY].src}
-                                alt=""
-                                className="h-5 w-5 object-contain"
-                              />
-                            )}
-                            <span>{o.label}</span>
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+                    <Input
+                      value={logoSearch}
+                      onChange={(e) => setLogoSearch(e.target.value)}
+                      placeholder="Buscar na biblioteca…"
+                      className="pl-9 h-11"
+                      aria-label="Buscar logo na biblioteca"
+                    />
+                  </div>
+                  <div className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4" role="listbox" aria-label="Logos da biblioteca">
+                    {LOGO_OPTIONS.filter((o) =>
+                      !logoSearch.trim() ||
+                      o.label.toLowerCase().includes(logoSearch.trim().toLowerCase()) ||
+                      normalizeChannelName(o.label).includes(normalizeChannelName(logoSearch)),
+                    ).map((o) => {
+                      const selected = form.logo_key === o.key && !form.custom_logo_url;
+                      return (
+                        <button
+                          key={o.key}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() =>
+                            setForm((f) => ({ ...f, logo_key: o.key, custom_logo_url: null }))
+                          }
+                          className={`flex min-h-11 flex-col items-center justify-center gap-1 rounded-md border px-1 py-2 text-center transition-colors ${
+                            selected
+                              ? "border-primary/60 bg-primary/15 text-primary"
+                              : "border-border/50 bg-card/30 text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {o.key !== "none" ? (
+                            <img
+                              src={LOGO_REGISTRY[o.key as keyof typeof LOGO_REGISTRY].src}
+                              alt=""
+                              className="h-6 w-6 object-contain"
+                            />
+                          ) : (
+                            <span className="text-base leading-none" aria-hidden>📺</span>
+                          )}
+                          <span className="text-[10px] font-semibold leading-tight">{o.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                   <p className="text-[10px] text-muted-foreground">
                     Use uma logo já embutida no código (recomendado quando existir).
                   </p>
@@ -1179,12 +1470,36 @@ const AdminCanaisLogos = () => {
             {form.name.trim() && (
               <div className="rounded-md border border-border/40 bg-card/40 p-3 space-y-2">
                 <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                  Preview ao vivo
+                  Preview ao vivo (como está no formulário, antes de salvar)
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <ChannelBadge name={form.name.trim()} size="sm" />
-                  <ChannelBadge name={form.name.trim()} size="md" />
-                  <ChannelBadge name={form.name.trim()} size="lg" />
+                  {(["sm", "md", "lg"] as const).map((size) => (
+                    <ChannelBadgeStatic
+                      key={size}
+                      name={form.name.trim()}
+                      size={size}
+                      logoKey={form.logo_key}
+                      customUrl={form.custom_logo_url}
+                      primaryColor={/^#[0-9a-fA-F]{6}$/.test(form.primary_color.trim()) ? form.primary_color.trim() : null}
+                      lightChip={form.light_chip}
+                      short={form.short}
+                    />
+                  ))}
+                  {form.short.trim() && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <ChannelBadgeStatic
+                        name={form.name.trim()}
+                        size="md"
+                        compact
+                        logoKey={form.logo_key}
+                        customUrl={form.custom_logo_url}
+                        primaryColor={/^#[0-9a-fA-F]{6}$/.test(form.primary_color.trim()) ? form.primary_color.trim() : null}
+                        lightChip={form.light_chip}
+                        short={form.short}
+                      />
+                      <span className="text-[10px] text-muted-foreground">chip de filtro</span>
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -1227,7 +1542,10 @@ const AdminCanaisLogos = () => {
             <AlertDialogDescription asChild>
               <div className="space-y-2">
                 {confirm?.kind === "delete-mapping" && (
-                  <p>O canal voltará a usar a logo padrão (built-in) ou o emoji genérico se não houver fallback.</p>
+                  <p>
+                    O canal voltará a usar a logo padrão (built-in) ou o emoji genérico se não houver fallback.
+                    Você pode desfazer logo depois, no aviso que aparece após remover.
+                  </p>
                 )}
                 {confirm?.kind === "bulk-silence" && (
                   <p>Cria um mapeamento sem logo para cada canal detectado, removendo o alerta amarelo. Você pode editar depois.</p>
@@ -1325,6 +1643,15 @@ const AdminCanaisLogos = () => {
   );
 };
 
+/** "12 jogos (90d) · 3 (7d) · 1 hoje" — períodos sempre rotulados. */
+const usageLabel = (c: DiscoveredChannel) => {
+  if (!c.count) return null;
+  const parts = [`${c.count} jogo${c.count > 1 ? "s" : ""} (90d)`];
+  if (c.count7d > 0) parts.push(`${c.count7d} (7d)`);
+  if (c.countToday > 0) parts.push(`${c.countToday} hoje`);
+  return parts.join(" · ");
+};
+
 const StatCard = ({
   icon,
   label,
@@ -1377,13 +1704,15 @@ const ChannelCard = ({
 }) => {
   const m = channel.mapping;
   const tag = channel.isOrphan
-    ? {
-        label:
-          channel.orphanReason === "logo-none"
-            ? 'Mapeado como "sem logo"'
-            : "Sem mapeamento",
-        cls: "bg-amber-500/20 text-amber-200",
-      }
+    ? channel.orphanReason === "logo-broken"
+      ? { label: "Logo quebrada", cls: "bg-rose-500/20 text-rose-200" }
+      : {
+          label:
+            channel.orphanReason === "logo-none"
+              ? 'Mapeado como "sem logo"'
+              : "Sem mapeamento",
+          cls: "bg-amber-500/20 text-amber-200",
+        }
     : m
     ? { label: "Personalizado", cls: "bg-emerald-500/20 text-emerald-200" }
     : channel.isBuiltin
@@ -1404,10 +1733,8 @@ const ChannelCard = ({
             <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${tag.cls}`}>
               {tag.label}
             </span>
-            {channel.count > 0 && (
-              <span className="text-[10px] text-muted-foreground">
-                {channel.count} jogo{channel.count > 1 ? "s" : ""}
-              </span>
+            {usageLabel(channel) && (
+              <span className="text-[10px] text-muted-foreground">{usageLabel(channel)}</span>
             )}
           </div>
           <div className="mt-1 font-semibold truncate text-sm">{channel.name}</div>
@@ -1417,18 +1744,18 @@ const ChannelCard = ({
         </div>
         <div className="flex gap-1 shrink-0">
           {onPreview && (
-            <Button size="icon" variant="ghost" className="h-9 w-9" onClick={onPreview} aria-label="Visualizar">
+            <Button size="icon" variant="ghost" className="h-11 w-11" onClick={onPreview} aria-label="Visualizar">
               <Eye className="h-4 w-4" />
             </Button>
           )}
-          <Button size="icon" variant="ghost" className="h-9 w-9" onClick={onEdit} aria-label="Editar">
+          <Button size="icon" variant="ghost" className="h-11 w-11" onClick={onEdit} aria-label="Editar">
             <Pencil className="h-4 w-4" />
           </Button>
           {m && (
             <Button
               size="icon"
               variant="ghost"
-              className="h-9 w-9 text-destructive hover:text-destructive"
+              className="h-11 w-11 text-destructive hover:text-destructive"
               onClick={onDelete}
               aria-label="Remover canal"
             >
@@ -1450,7 +1777,7 @@ const ChannelCard = ({
           <Button
             size="sm"
             onClick={onLinkAlias}
-            className="w-full gap-1 mt-1.5 h-8 text-xs bg-emerald-500 text-emerald-950 hover:bg-emerald-400"
+            className="w-full gap-1 mt-1.5 min-h-11 text-xs bg-emerald-500 text-emerald-950 hover:bg-emerald-400"
           >
             <Link2 className="h-3 w-3" /> Vincular como alias
           </Button>
@@ -1461,7 +1788,7 @@ const ChannelCard = ({
           size="sm"
           variant="outline"
           onClick={onEdit}
-          className="w-full gap-1 mt-1 h-9 text-xs"
+          className="w-full gap-1 mt-1 min-h-11 text-xs"
         >
           <Plus className="h-3 w-3" /> {suggestion ? "Cadastrar como canal novo" : "Adicionar logo"}
         </Button>
@@ -1475,6 +1802,8 @@ const SortableChannelRow = ({
   channel,
   aliases = [],
   conflict = false,
+  broken = false,
+  draggable = true,
   onEdit,
   onDelete,
   onPreview,
@@ -1483,11 +1812,16 @@ const SortableChannelRow = ({
   channel: DiscoveredChannel;
   aliases?: string[];
   conflict?: boolean;
+  broken?: boolean;
+  draggable?: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onPreview: () => void;
 }) => {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    disabled: !draggable,
+  });
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -1502,7 +1836,13 @@ const SortableChannelRow = ({
     >
       <button
         type="button"
-        className="touch-none cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground p-3 -m-2"
+        disabled={!draggable}
+        title={draggable ? undefined : "Reordenar disponível na ordem manual, sem busca/filtro"}
+        className={`touch-none p-3 -m-2 ${
+          draggable
+            ? "cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground"
+            : "cursor-not-allowed text-muted-foreground/30"
+        }`}
         aria-label="Arrastar para reordenar"
         {...attributes}
         {...listeners}
@@ -1525,28 +1865,33 @@ const SortableChannelRow = ({
           {m?.channel_type && (
             <span>{CHANNEL_TYPES.find((t) => t.value === m.channel_type)?.label ?? m.channel_type}</span>
           )}
-          {channel.count > 0 && <span>{channel.count} jogo{channel.count > 1 ? "s" : ""}</span>}
+          {usageLabel(channel) && <span>{usageLabel(channel)}</span>}
           {aliases.length > 0 && (
             <span className="truncate max-w-[220px]" title={aliases.join(", ")}>
               {aliases.length} apelido{aliases.length > 1 ? "s" : ""}: {aliases.join(", ")}
             </span>
           )}
           {m && !mappingHasLogo(m) && <span className="text-amber-300">Sem logo</span>}
+          {broken && (
+            <span className="inline-flex items-center gap-1 font-semibold text-rose-300">
+              <ImageOff className="h-3 w-3" /> Logo quebrada
+            </span>
+          )}
           {conflict && <span className="text-rose-300 font-semibold">Apelido em conflito</span>}
           {m && !m.active && <span className="text-amber-300">Inativo</span>}
         </div>
       </div>
       <div className="flex gap-1 shrink-0">
-        <Button size="icon" variant="ghost" className="h-9 w-9" onClick={onPreview} aria-label="Visualizar">
+        <Button size="icon" variant="ghost" className="h-11 w-11" onClick={onPreview} aria-label="Visualizar">
           <Eye className="h-4 w-4" />
         </Button>
-        <Button size="icon" variant="ghost" className="h-9 w-9" onClick={onEdit} aria-label="Editar">
+        <Button size="icon" variant="ghost" className="h-11 w-11" onClick={onEdit} aria-label="Editar">
           <Pencil className="h-4 w-4" />
         </Button>
         <Button
           size="icon"
           variant="ghost"
-          className="h-9 w-9 text-destructive hover:text-destructive"
+          className="h-11 w-11 text-destructive hover:text-destructive"
           onClick={onDelete}
           aria-label="Remover canal"
         >

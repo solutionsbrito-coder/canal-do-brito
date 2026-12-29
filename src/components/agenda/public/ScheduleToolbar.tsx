@@ -13,7 +13,7 @@ interface Props {
   statusCounts: Record<StatusFilter, number>;
   sort: SortMode;
   onSort: (v: SortMode) => void;
-  channels: { key: string; name: string; count: number }[];
+  channels: { key: string; name: string; count: number; short?: string | null }[];
   channel: string | null;
   onChannel: (v: string | null) => void;
   /** Canais/esportes expandidos atrás do botão "Filtros" (mobile). */
@@ -226,7 +226,8 @@ export const ScheduleToolbar = ({
                 style={chipStyle(active)}
               >
                 <ChannelMiniLogo name={ch.name} size="sm" />
-                <span className="max-w-[140px] truncate">{ch.name}</span>
+                {/* Chip compacto: abreviação cadastrada quando existir. */}
+                <span className="max-w-[140px] truncate">{ch.short?.trim() || ch.name}</span>
                 <span className="text-[10px] opacity-70 tabular-nums">{ch.count}</span>
               </button>
             );
