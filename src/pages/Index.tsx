@@ -5,6 +5,7 @@ import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { PullToRefreshIndicator } from "@/components/public/PullToRefreshIndicator";
 import { PublicFooter } from "@/components/public/PublicFooter";
 import { BottomNav } from "@/components/public/BottomNav";
+import { InstallPrompt } from "@/components/public/InstallPrompt";
 import { SectionHeaderSkeleton, GameCardSkeleton, NewsBannerSkeleton } from "@/components/public/ContentSkeletons";
 import { captureLandingAttribution, getStoredAttribution, track } from "@/lib/analytics";
 
@@ -165,6 +166,7 @@ const Index = () => {
       </main>
 
       <PublicFooter />
+      <InstallPrompt />
       <BottomNav activeTab={activeTab} onTabChange={handleTabChange} />
       <Suspense fallback={null}>
         <LazyAnalyticsDebugOverlay />

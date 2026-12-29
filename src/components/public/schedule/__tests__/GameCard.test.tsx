@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { GameCard } from "../GameCard";
 import type { DailyGame } from "@/hooks/useDailyGames";
 
@@ -82,6 +82,8 @@ describe("GameCard", () => {
   it("renders reminder bell and ICS button for upcoming games (Lote 1)", () => {
     render(<GameCard game={makeGame()} index={0} />);
     expect(screen.getByLabelText(/me avise 15 min antes/i)).toBeInTheDocument();
+    // Agenda mora no menu ⋯ (card enxuto): abre e confere.
+    fireEvent.click(screen.getByLabelText(/mais ações/i));
     expect(screen.getByLabelText(/adicionar .* à agenda/i)).toBeInTheDocument();
   });
 

@@ -37,8 +37,8 @@ describe("Lote 2.1 — filtros na URL", () => {
     expect(qs).toContain("time=Palmeiras");
   });
 
-  it("esporte desconhecido volta para all, sem quebrar", () => {
-    expect(parseAgendaUrlFilters(new URLSearchParams("esporte=quatermass")).esporte).toBe("all");
+  it("esporte fora do catálogo filtra pelo slug, sem quebrar", () => {
+    expect(parseAgendaUrlFilters(new URLSearchParams("esporte=padel")).esporte).toBe("padel");
   });
 });
 

@@ -136,6 +136,30 @@ export const SPORT_LABEL: Record<SportType, string> = {
   weightlifting: 'Levantamento de Peso',
 };
 
+/** Códigos de esporte do catálogo público (38). */
+export const KNOWN_SPORT_TYPES: ReadonlySet<string> = new Set(Object.keys(SPORT_LABEL));
+
+export function isKnownSportType(sport: string | null | undefined): sport is SportType {
+  return !!sport && KNOWN_SPORT_TYPES.has(sport);
+}
+
+/**
+ * Rótulo público de um esporte. Esporte fora do catálogo (ex.: um
+ * sport_type novo gravado antes de entrar no catálogo) mostra o nome
+ * cru formatado — nunca "Futebol" silencioso.
+ */
+export function sportLabelFor(sport: string | null | undefined): string {
+  if (isKnownSportType(sport)) return SPORT_LABEL[sport];
+  const raw = (sport ?? "").trim().replace(/[_-]+/g, " ");
+  if (!raw) return "Esporte";
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+/** Emoji público: 🏆 genérico para esporte fora do catálogo. */
+export function sportEmojiFor(sport: string | null | undefined): string {
+  return isKnownSportType(sport) ? SPORT_EMOJI[sport] : "🏆";
+}
+
 /** Sports that don't have two adversarial teams (e.g. motorsport).
  * Tênis NÃO está aqui de propósito: tênis e tênis de mesa são
  * confrontos 1x1 — incluí-lo gerava o alerta falso "x indevido em

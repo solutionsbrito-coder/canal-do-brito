@@ -72,14 +72,14 @@ export const ScheduleToolbar = ({
             aria-label="Buscar time, competição ou canal"
             enterKeyHint="search"
             autoComplete="off"
-            className="w-full h-11 pl-9 pr-10 rounded-xl bg-white/[0.05] border border-white/10 text-base sm:text-[14px] text-white placeholder:text-white/45 focus:outline-none focus:ring-2 focus:ring-[#00ff87]/50 focus:border-transparent"
+            className="w-full h-11 pl-9 pr-12 rounded-xl bg-white/[0.05] border border-white/10 text-base sm:text-[14px] text-white placeholder:text-white/45 focus:outline-none focus:ring-2 focus:ring-[#00ff87]/50 focus:border-transparent"
           />
           {search && (
             <button
               type="button"
               onClick={() => onSearch("")}
               aria-label="Limpar busca"
-              className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded-lg text-white/60 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/60"
+              className="absolute right-0 top-1/2 -translate-y-1/2 min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-white/60 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/60"
             >
               <X className="w-4 h-4" />
             </button>
@@ -106,7 +106,7 @@ export const ScheduleToolbar = ({
                 aria-pressed={active}
                 aria-label={label}
                 title={label}
-                className="h-10 px-2 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-[10px] text-[12px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/60"
+                className="min-h-11 px-2 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-[10px] text-[12px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/60"
                 style={{
                   background: active ? "rgba(0,255,135,0.14)" : "transparent",
                   color: active ? "#00ff87" : "rgba(255,255,255,0.65)",
@@ -140,7 +140,7 @@ export const ScheduleToolbar = ({
           Filtros
           {extraFilterCount > 0 && (
             <span
-              className="text-[10.5px] px-1.5 rounded-full font-bold tabular-nums"
+              className="text-xs px-1.5 rounded-full font-bold tabular-nums"
               style={{ background: "rgba(7,8,10,0.18)" }}
             >
               {extraFilterCount}
@@ -179,7 +179,7 @@ export const ScheduleToolbar = ({
                 )}
                 {c.label}
                 <span
-                  className="text-[10.5px] px-1.5 rounded-full font-bold tabular-nums"
+                  className="text-xs px-1.5 rounded-full font-bold tabular-nums"
                   style={{ background: active ? "rgba(7,8,10,0.18)" : "rgba(255,255,255,0.10)" }}
                 >
                   {count}
@@ -203,12 +203,12 @@ export const ScheduleToolbar = ({
           role="toolbar"
           aria-label="Filtrar por canal"
         >
-          <span className="shrink-0 text-[10px] uppercase tracking-wider text-white/50 font-bold">📺 Canal</span>
+          <span className="shrink-0 text-xs uppercase tracking-wider text-white/65 font-bold"><span aria-hidden>📺</span> Canal</span>
           <button
             type="button"
             onClick={() => onChannel(null)}
             aria-pressed={channel === null}
-            className={`${chipBase} h-10 text-[12px]`}
+            className={`${chipBase} text-[12px]`}
             style={chipStyle(channel === null)}
           >
             Todos
@@ -222,13 +222,13 @@ export const ScheduleToolbar = ({
                 onClick={() => onChannel(active ? null : ch.key)}
                 aria-pressed={active}
                 aria-label={`${ch.name}, ${ch.count} ${ch.count === 1 ? "jogo" : "jogos"}`}
-                className={`${chipBase} h-10 pl-1.5 text-[12px]`}
+                className={`${chipBase} pl-1.5 text-[12px]`}
                 style={chipStyle(active)}
               >
                 <ChannelMiniLogo name={ch.name} size="sm" />
                 {/* Chip compacto: abreviação cadastrada quando existir. */}
                 <span className="max-w-[140px] truncate">{ch.short?.trim() || ch.name}</span>
-                <span className="text-[10px] opacity-70 tabular-nums">{ch.count}</span>
+                <span className="text-xs opacity-80 tabular-nums">{ch.count}</span>
               </button>
             );
           })}

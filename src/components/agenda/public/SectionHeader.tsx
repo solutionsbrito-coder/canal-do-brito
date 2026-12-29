@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 interface Props {
   emoji: string;
   label: string;
@@ -5,6 +7,8 @@ interface Props {
   hint?: string;
   labelClassName?: string;
   countClassName?: string;
+  /** Ação opcional à direita (ex.: seguir o esporte da seção). */
+  action?: ReactNode;
 }
 
 /**
@@ -21,7 +25,8 @@ export const SectionHeader = ({
   count,
   hint,
   labelClassName = "text-white",
-  countClassName = "text-white/45",
+  countClassName = "text-white/65",
+  action,
 }: Props) => (
   <h2
     data-section-header
@@ -34,5 +39,6 @@ export const SectionHeader = ({
       · {count} {count === 1 ? "jogo" : "jogos"}
       {hint ? ` · ${hint}` : ""}
     </span>
+    {action && <span className="ml-auto normal-case tracking-normal">{action}</span>}
   </h2>
 );

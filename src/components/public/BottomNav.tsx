@@ -31,7 +31,7 @@ export const BottomNav = ({ activeTab, onTabChange }: BottomNavProps) => {
               key={item.id}
               onClick={() => onTabChange(item.id)}
               aria-label={item.label}
-              className="relative flex flex-col items-center gap-0.5 py-1.5 px-2 min-h-[44px] min-w-[44px]"
+              className="relative flex flex-col items-center gap-0.5 py-1.5 px-2 min-h-[44px] min-w-[44px] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
             >
               {isActive && (
                 <div className="absolute -top-[1px] left-1/2 -translate-x-1/2 w-8 h-[2px] rounded-full bg-primary" />
@@ -43,7 +43,7 @@ export const BottomNav = ({ activeTab, onTabChange }: BottomNavProps) => {
                 strokeWidth={isActive ? 2.5 : 1.6}
               />
               <span
-                className={`text-[10px] font-semibold transition-colors duration-200 font-body whitespace-nowrap ${
+                className={`text-[12px] font-semibold transition-colors duration-200 font-body whitespace-nowrap ${
                   isActive ? "text-primary" : "text-muted-foreground"
                 }`}
               >

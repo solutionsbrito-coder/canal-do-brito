@@ -9,8 +9,9 @@ import {
   formatCountdown,
   getElapsedMinutes,
   isSingleEvent,
-  SPORT_EMOJI,
-  SPORT_LABEL,
+  isDawnGame,
+  sportEmojiFor,
+  sportLabelFor,
 } from "@/lib/gameUtils";
 import { detectedSport } from "./highlightsCuration";
 import { themeFor } from "./gamePremiumTheme";
@@ -46,11 +47,11 @@ export const GamePremiumCard = ({ game, index, showSport = false, showActions = 
     : soon
       ? minutesUntil! < 1 ? "COMEÇANDO" : `COMEÇA EM ${formatCountdown(minutesUntil!).toUpperCase()}`
       : ended ? "ENCERRADO" : "EM BREVE";
-  const statusColor = live ? "#ff3b3b" : soon ? "#fbbf24" : ended ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.6)";
+  const statusColor = live ? "#ff3b3b" : soon ? "#fbbf24" : ended ? "rgba(255,255,255,0.65)" : "rgba(255,255,255,0.75)";
 
-  const aria = `${SPORT_LABEL[sport] ?? sport}: ${single ? game.home_team : `${game.home_team} contra ${game.away_team}`}${
+  const aria = `${sportLabelFor(sport)}: ${single ? game.home_team : `${game.home_team} contra ${game.away_team}`}${
     game.competition ? `, ${game.competition}` : ""
-  }, às ${time}${live ? ", ao vivo" : soon ? ", começa em breve" : ended ? ", encerrado" : ""}${
+  }, às ${time}${isDawnGame(game.game_time) ? ", fim do dia" : ""}${live ? ", ao vivo" : soon ? ", começa em breve" : ended ? ", encerrado" : ""}${
     hasScore ? `, placar ${game.home_score} a ${game.away_score}` : ""
   }`;
 
@@ -85,7 +86,7 @@ export const GamePremiumCard = ({ game, index, showSport = false, showActions = 
         className="absolute -right-3 -bottom-4 text-[88px] leading-none select-none pointer-events-none motion-reduce:opacity-[0.04]"
         style={{ opacity: 0.06, transform: "rotate(-12deg)" }}
       >
-        {SPORT_EMOJI[sport] ?? "🏆"}
+        {sportEmojiFor(sport)}
       </span>
 
       <div className="pl-3.5 pr-3 py-3 flex items-start gap-3">
@@ -99,19 +100,24 @@ export const GamePremiumCard = ({ game, index, showSport = false, showActions = 
             {time}
           </time>
           <p
-            className="text-[9.5px] uppercase tracking-wider mt-1 font-bold tabular-nums leading-tight flex items-center justify-center gap-1 flex-wrap"
+            className="text-[12px] uppercase tracking-wider mt-1 font-bold tabular-nums leading-tight flex items-center justify-center gap-1 flex-wrap"
             style={{ color: statusColor }}
           >
             {live && <span className="w-1.5 h-1.5 rounded-full bg-[#ff3b3b] motion-safe:animate-pulse shrink-0" aria-hidden />}
             {statusLabel}
           </p>
+          {isDawnGame(game.game_time) && (
+            <p className="mt-1 inline-block rounded-full border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[12px] font-semibold leading-tight text-white/80">
+              fim do dia
+            </p>
+          )}
         </div>
 
         {/* Conteúdo */}
         <div className="flex-1 min-w-0">
           {showSport && (
-            <p className="text-[10px] uppercase tracking-wider font-bold mb-0.5" style={{ color: theme.accent }}>
-              {SPORT_EMOJI[sport]} {SPORT_LABEL[sport] ?? sport}
+            <p className="text-[12px] uppercase tracking-wider font-bold mb-0.5" style={{ color: theme.accent }}>
+              <span aria-hidden>{sportEmojiFor(sport)}</span> {sportLabelFor(sport)}
             </p>
           )}
           {single ? (
@@ -128,7 +134,7 @@ export const GamePremiumCard = ({ game, index, showSport = false, showActions = 
               </span>
               <span className="flex items-center gap-2">
                 <span className="line-clamp-2 break-words flex-1 min-w-0">
-                  <span className="text-white/40 text-[12px] mr-1.5">x</span>
+                  <span className="text-white/60 text-[12px] mr-1.5" aria-hidden>x</span>
                   {game.away_team}
                 </span>
                 {hasScore && (
@@ -140,16 +146,16 @@ export const GamePremiumCard = ({ game, index, showSport = false, showActions = 
             </p>
           )}
           {game.competition && (
-            <p className="text-[11.5px] text-white/55 mt-1 line-clamp-2 break-words">
+            <p className="text-[12.5px] text-white/70 mt-1 line-clamp-2 break-words">
               {game.competition}
-              {game.competition_detail ? <span className="text-white/40"> · {game.competition_detail}</span> : null}
+              {game.competition_detail ? <span className="text-white/60"> · {game.competition_detail}</span> : null}
             </p>
           )}
           <div className="mt-2">
             {channels.length > 0 ? (
               <ChannelBadgeList channels={channels} max={3} size="sm" />
             ) : (
-              <span className="inline-block text-[10px] uppercase tracking-wide text-white/50 px-2 py-1 rounded border border-dashed border-white/15">
+              <span className="inline-block text-[12px] uppercase tracking-wide text-white/65 px-2 py-1 rounded border border-dashed border-white/15">
                 Canal a confirmar
               </span>
             )}

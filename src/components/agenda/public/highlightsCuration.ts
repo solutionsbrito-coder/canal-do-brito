@@ -3,6 +3,7 @@ import {
   detectSportType,
   getMinutesUntilStart,
   isGameCurrentlyLive,
+  isKnownSportType,
   type SportType,
 } from "@/lib/gameUtils";
 
@@ -55,8 +56,15 @@ export function curateHighlights(games: DailyGame[], limit = 8): Highlight[] {
   return upcoming.slice(0, limit);
 }
 
-export function detectedSport(g: DailyGame): SportType {
-  const saved = (g.sport_type || "football") as SportType;
+/**
+ * Esporte público do jogo. sport_type gravado fora do catálogo (ex.:
+ * "padel" antes de entrar no catálogo) é preservado como está — o
+ * público mostra 🏆 + nome cru em vez de cair em ⚽ Futebol em
+ * silêncio. Sem sport_type, vale a detecção por texto.
+ */
+export function detectedSport(g: DailyGame): string {
+  const saved = (g.sport_type || "").trim();
+  if (saved && !isKnownSportType(saved)) return saved;
   const detected = detectSportType(`${g.competition} ${g.home_team} ${g.away_team}`);
-  return detected !== "football" ? detected : saved;
+  return detected !== "football" ? detected : saved || "football";
 }

@@ -2,7 +2,7 @@ import { Clock } from "lucide-react";
 import type { Highlight } from "./highlightsCuration";
 import { detectedSport } from "./highlightsCuration";
 import { themeFor } from "./gamePremiumTheme";
-import { SPORT_EMOJI, SPORT_LABEL, formatCountdown } from "@/lib/gameUtils";
+import { sportEmojiFor, sportLabelFor, formatCountdown } from "@/lib/gameUtils";
 import { ChannelBadge } from "@/components/public/ChannelBadge";
 
 interface Props {
@@ -21,11 +21,11 @@ export const HighlightsCarousel = ({ highlights }: Props) => {
         >
           <Clock size={18} className="text-[#00ff87]" strokeWidth={2.5} />
           <span className="text-white">Em Breve</span>
-          <span className="text-white/35 text-xs normal-case tracking-normal font-normal">
+          <span className="text-white/65 text-xs normal-case tracking-normal font-normal">
             · nas próximas horas
           </span>
         </h2>
-        <span className="text-[10.5px] uppercase tracking-wider text-white/40 font-bold">
+        <span className="text-[12px] uppercase tracking-wider text-white/65 font-bold">
           Não perca
         </span>
       </div>
@@ -63,19 +63,19 @@ export const HighlightsCarousel = ({ highlights }: Props) => {
                     transform: "rotate(-12deg)",
                   }}
                 >
-                  {SPORT_EMOJI[sport] ?? "🏆"}
+                  {sportEmojiFor(sport)}
                 </span>
 
                 {/* Top row: esporte + countdown chip */}
                 <div className="flex items-center justify-between mb-2 gap-2">
                   <span
-                    className="text-[11px] font-bold uppercase tracking-wider truncate"
+                    className="text-[12px] font-bold uppercase tracking-wider truncate"
                     style={{ color: theme.accent }}
                   >
-                    {SPORT_EMOJI[sport]} {SPORT_LABEL[sport] ?? sport}
+                    <span aria-hidden>{sportEmojiFor(sport)}</span> {sportLabelFor(sport)}
                   </span>
                   <span
-                    className="shrink-0 inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full"
+                    className="shrink-0 inline-flex items-center gap-1 text-[12px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full"
                     style={{
                       background: soon ? "rgba(251,191,36,0.18)" : "rgba(255,255,255,0.06)",
                       color: soon ? "#fbbf24" : "rgba(255,255,255,0.7)",
@@ -116,7 +116,7 @@ export const HighlightsCarousel = ({ highlights }: Props) => {
                 </p>
 
                 {game.competition && (
-                  <p className="text-[11px] text-white/55 mt-1.5 line-clamp-2 break-words">
+                  <p className="text-[12px] text-white/70 mt-1.5 line-clamp-2 break-words">
                     🏆 {game.competition}
                   </p>
                 )}

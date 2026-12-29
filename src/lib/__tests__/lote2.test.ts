@@ -32,7 +32,7 @@ describe("Filtros da agenda na URL (Lote 2)", () => {
     const f = parseAgendaUrlFilters(
       new URLSearchParams("esporte=quatloos&status=banana&ordem=zig"),
     );
-    expect(f.esporte).toBe("all");
+    expect(f.esporte).toBe("quatloos");
     expect(f.status).toBe("all");
     expect(f.ordem).toBe("time");
   });
