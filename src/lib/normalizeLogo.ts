@@ -5,7 +5,12 @@
  * - Reescala para tamanho fixo (default 256x256), preservando proporção.
  * - Devolve PNG transparente.
  *
- * SVGs são retornados intactos (já vetoriais e centralizados pelo viewBox).
+ * SVG também é rasterizado para PNG (Lote D, item 10). Antes o SVG subia
+ * direto para o bucket público, sem sanitização: um SVG pode carregar
+ * <script>, links externos e entidades. Rasterizando, a sanitização é
+ * por construção — o SVG é desenhado como imagem (contexto inerte: script
+ * de SVG carregado via <img> não executa e recurso externo não carrega)
+ * e só os pixels viram o arquivo gravado.
  */
 export interface NormalizeLogoOptions {
   size?: number;       // canvas final em px (quadrado)
@@ -13,19 +18,20 @@ export interface NormalizeLogoOptions {
   alphaThreshold?: number; // 0-255: pixels com alpha menor são considerados vazios
 }
 
+/** Maior dimensão ao rasterizar o SVG antes do trim/reescala final. */
+const SVG_RASTER_MAX = 1024;
+
 export async function normalizeLogoFile(
   file: File,
   opts: NormalizeLogoOptions = {}
 ): Promise<File> {
-  if (file.type === "image/svg+xml") return file;
-
   const size = opts.size ?? 256;
   const padding = opts.padding ?? 0.08;
   const alphaThreshold = opts.alphaThreshold ?? 8;
 
-  const bitmap = await loadBitmap(file);
+  const source = await loadSource(file);
   try {
-    const { sx, sy, sw, sh } = trimBounds(bitmap, alphaThreshold);
+    const { sx, sy, sw, sh } = trimBounds(source, alphaThreshold);
 
     // Caso a imagem seja sólida sem alpha (JPEG-like rasterizado para PNG),
     // sw/sh podem cobrir tudo — ainda assim re-encaixamos no canvas.
@@ -44,7 +50,7 @@ export async function normalizeLogoFile(
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, size, size);
-    ctx.drawImage(bitmap, sx, sy, sw, sh, dx, dy, drawW, drawH);
+    ctx.drawImage(source.image, sx, sy, sw, sh, dx, dy, drawW, drawH);
 
     const blob: Blob = await new Promise((resolve, reject) =>
       canvas.toBlob(
@@ -55,20 +61,118 @@ export async function normalizeLogoFile(
     const baseName = file.name.replace(/\.[^.]+$/, "") || "logo";
     return new File([blob], `${baseName}.png`, { type: "image/png" });
   } finally {
-    if ("close" in bitmap && typeof bitmap.close === "function") bitmap.close();
+    source.close?.();
   }
 }
 
-async function loadBitmap(file: File): Promise<ImageBitmap> {
+/**
+ * Prepara o texto do SVG para rasterização determinística.
+ *
+ * Sem width/height explícitos, o tamanho natural de um SVG via <img>
+ * varia por navegador (300×150, 0×0…) e a logo sai cortada ou borrada.
+ * Aqui fixamos width/height a partir do viewBox (ou das dimensões
+ * declaradas), escalando o maior lado para `targetMax`, e garantimos o
+ * xmlns. É só ajuste de atributos da tag raiz via regex — o conteúdo
+ * nunca é inserido no DOM da página.
+ */
+export function prepareSvgForRaster(svgText: string, targetMax: number = SVG_RASTER_MAX): string {
+  const openTag = svgText.match(/<svg\b[^>]*>/i);
+  if (!openTag) throw new Error("Arquivo SVG inválido (sem tag <svg>)");
+  let tag = openTag[0];
+
+  const attr = (name: string): string | null => {
+    // (?<![\w-]) evita casar "stroke-width" ao procurar "width".
+    const m = tag.match(new RegExp(`(?<![\\w-])${name}\\s*=\\s*["']([^"']*)["']`, "i"));
+    return m ? m[1] : null;
+  };
+  const numeric = (value: string | null): number | null => {
+    if (!value) return null;
+    const m = value.trim().match(/^([\d.]+)(px)?$/i);
+    if (!m) return null; // %, em, etc.: não é dimensão absoluta confiável
+    const n = parseFloat(m[1]);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+
+  let width = numeric(attr("width"));
+  let height = numeric(attr("height"));
+  const viewBox = attr("viewBox")?.trim().split(/[\s,]+/).map(Number);
+  if (viewBox && viewBox.length === 4 && viewBox[2] > 0 && viewBox[3] > 0) {
+    // viewBox manda na proporção; dimensões declaradas podem estar em
+    // outra unidade/escala.
+    width = viewBox[2];
+    height = viewBox[3];
+  }
+  if (!width || !height) {
+    // Sem viewBox nem dimensões: rasteriza quadrado. O desenho pode sair
+    // cortado — limite conhecido, melhor que subir o SVG cru.
+    width = width ?? targetMax;
+    height = height ?? targetMax;
+  }
+  const scale = targetMax / Math.max(width, height);
+  const outW = Math.max(1, Math.round(width * scale));
+  const outH = Math.max(1, Math.round(height * scale));
+
+  const setAttr = (name: string, value: string) => {
+    const re = new RegExp(`(?<![\\w-])${name}\\s*=\\s*["'][^"']*["']`, "i");
+    tag = re.test(tag)
+      ? tag.replace(re, `${name}="${value}"`)
+      : tag.replace(/<svg\b/i, `<svg ${name}="${value}"`);
+  };
+  setAttr("width", String(outW));
+  setAttr("height", String(outH));
+  if (!attr("xmlns")) setAttr("xmlns", "http://www.w3.org/2000/svg");
+
+  return svgText.slice(0, openTag.index) + tag + svgText.slice(openTag.index! + openTag[0].length);
+}
+
+/** Blob.text() com fallback para FileReader (navegadores antigos/jsdom). */
+async function readFileText(file: File): Promise<string> {
+  if (typeof file.text === "function") return file.text();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("Falha ao ler o arquivo SVG"));
+    reader.readAsText(file);
+  });
+}
+
+type LoadedSource = {
+  image: CanvasImageSource;
+  width: number;
+  height: number;
+  close?: () => void;
+};
+
+async function loadSource(file: File): Promise<LoadedSource> {
+  if (file.type === "image/svg+xml") {
+    const prepared = prepareSvgForRaster(await readFileText(file));
+    const blob = new Blob([prepared], { type: "image/svg+xml" });
+    const img = await loadImage(blob);
+    return {
+      image: img.image,
+      width: img.width,
+      height: img.height,
+      close: img.close,
+    };
+  }
   if (typeof createImageBitmap === "function") {
     try {
-      return await createImageBitmap(file);
+      const bitmap = await createImageBitmap(file);
+      return {
+        image: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        close: () => bitmap.close(),
+      };
     } catch {
       /* fallback abaixo */
     }
   }
-  // Fallback via <img>
-  const url = URL.createObjectURL(file);
+  return loadImage(file);
+}
+
+async function loadImage(blob: Blob): Promise<LoadedSource> {
+  const url = URL.createObjectURL(blob);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -76,21 +180,26 @@ async function loadBitmap(file: File): Promise<ImageBitmap> {
       el.onerror = () => reject(new Error("Falha ao decodificar imagem"));
       el.src = url;
     });
-    return await createImageBitmap(img);
-  } finally {
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    if (!width || !height) throw new Error("Imagem sem dimensões legíveis");
+    // Mantém a URL viva até o desenho terminar (close revoga).
+    return { image: img, width, height, close: () => URL.revokeObjectURL(url) };
+  } catch (e) {
     URL.revokeObjectURL(url);
+    throw e;
   }
 }
 
-function trimBounds(bitmap: ImageBitmap, alphaThreshold: number) {
-  const w = bitmap.width;
-  const h = bitmap.height;
+function trimBounds(source: LoadedSource, alphaThreshold: number) {
+  const w = source.width;
+  const h = source.height;
   const tmp = document.createElement("canvas");
   tmp.width = w;
   tmp.height = h;
   const tctx = tmp.getContext("2d");
   if (!tctx) return { sx: 0, sy: 0, sw: w, sh: h };
-  tctx.drawImage(bitmap, 0, 0);
+  tctx.drawImage(source.image, 0, 0);
   let data: Uint8ClampedArray;
   try {
     data = tctx.getImageData(0, 0, w, h).data;

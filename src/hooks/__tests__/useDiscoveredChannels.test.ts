@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useDiscoveredChannels, countDiscoveredChannels } from "../useDiscoveredChannels";
+import {
+  useDiscoveredChannels,
+  countDiscoveredChannels,
+  buildDiscoveredChannels,
+} from "../useDiscoveredChannels";
 
 const dailyRows = vi.hoisted(() => ({
   data: [] as Array<{ channels: string[] | null; date?: string }>,
@@ -55,11 +59,12 @@ describe("useDiscoveredChannels", () => {
     await waitFor(() => expect(result.current.all.length).toBeGreaterThan(0));
     const espn = result.current.all.find((c) => c.name.toLowerCase() === "espn");
     expect(espn?.count).toBe(1);
-    // BandSports / bandsports normalizam para o mesmo; "BandSports HD" tem normalizado diferente.
-    const bandTotals = result.current.all
-      .filter((c) => c.name.toLowerCase().includes("band"))
-      .reduce((sum, c) => sum + c.count, 0);
-    expect(bandTotals).toBeGreaterThanOrEqual(3);
+    // Pelo resolver público, "BandSports HD" é o mesmo canal: as três
+    // grafias somam num item só (antes o HD virava órfão falso).
+    const band = result.current.all.filter((c) => c.name.toLowerCase().includes("band"));
+    expect(band).toHaveLength(1);
+    expect(band[0].count).toBe(3);
+    expect(band[0].isOrphan).toBe(false);
   });
 
   it("flags unknown custom channel as orphan and built-in as not orphan", async () => {
@@ -90,6 +95,61 @@ describe("countDiscoveredChannels (contagens por período)", () => {
     expect(espn?.count).toBe(4);
     expect(espn?.countToday).toBe(1);
     expect(espn?.count7d).toBe(2);
+  });
+});
+
+describe("descoberta pelo resolver público (sem órfão falso) + cobertura ponderada", () => {
+  it("variante HD, alias, canônico e YouTube+canal resolvem como no site", () => {
+    const espn2 = {
+      id: "1", name: "ESPN 2", name_normalized: "espn2", logo_key: "espn",
+      short: null, active: true, custom_logo_url: null,
+    };
+    const premiere = {
+      id: "2", name: "Premiere", name_normalized: "premiere", logo_key: "premiere",
+      short: null, active: true, custom_logo_url: null,
+    };
+    const canalX = {
+      id: "3", name: "Canal X", name_normalized: "canalx", logo_key: "none",
+      short: null, active: true, custom_logo_url: null,
+    };
+    const mappings = new Map<string, any>([
+      ["espn2", espn2],
+      ["premiere", premiere],
+      ["pfc", premiere], // alias cadastrado
+      ["canalx", canalX],
+    ]);
+    const rows = [
+      ...Array.from({ length: 3 }, () => ({ channels: ["ESPN 2 HD"], date: "2026-12-29" })),
+      ...Array.from({ length: 2 }, () => ({ channels: ["ESPN2"], date: "2026-12-29" })),
+      ...Array.from({ length: 4 }, () => ({ channels: ["PFC"], date: "2026-12-29" })),
+      { channels: ["YouTube CazéTV"], date: "2026-12-29" },
+      ...Array.from({ length: 2 }, () => ({ channels: ["SporTV 2"], date: "2026-12-29" })),
+      { channels: ["Canal X"], date: "2026-12-29" }, // mapeado "sem logo"
+      { channels: ["Canal Inventado XYZ"], date: "2026-12-29" },
+    ];
+    const summary = buildDiscoveredChannels(
+      countDiscoveredChannels(rows, "2026-12-29"),
+      mappings,
+    );
+
+    // Só órfão de verdade: sem logo no site público.
+    expect(summary.orphans.map((o) => o.name).sort()).toEqual([
+      "Canal Inventado XYZ",
+      "Canal X",
+    ]);
+    expect(summary.orphans.find((o) => o.name === "Canal X")?.orphanReason).toBe("logo-none");
+
+    const espn = summary.all.find((c) => c.normalized === "espn2");
+    expect(espn?.name).toBe("ESPN 2");
+    expect(espn?.count).toBe(5);
+    expect(espn?.variants).toEqual(expect.arrayContaining(["ESPN 2 HD", "ESPN2"]));
+
+    // 6 canais resolvidos, 2 órfãos; 14 aparições, 12 com logo.
+    expect(summary.all).toHaveLength(6);
+    expect(summary.coverage).toBe(67);
+    expect(summary.totalGames).toBe(14);
+    expect(summary.coveredGames).toBe(12);
+    expect(summary.weightedCoverage).toBe(86);
   });
 });
 

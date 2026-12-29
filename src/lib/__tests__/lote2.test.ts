@@ -82,8 +82,10 @@ describe("Carrosséis do catálogo próprio (Lote 2)", () => {
       [movie({ id: "s1", created_at: "2026-10-25T00:00:00Z" })],
     );
     expect(c.emAlta.map((t) => t.id)).toEqual(["f1"]);
-    expect(c.maratonar.map((t) => t.id)).toEqual(["s1"]);
-    expect(c.novos[0].id).toBe("f1"); // mais recente primeiro
+    // Lote D: prateleiras disjuntas — destaque não repete em Novos,
+    // e a série (já em Novos) não repete em Maratonar.
+    expect(c.novos.map((t) => t.id)).toEqual(["s1"]);
+    expect(c.maratonar).toEqual([]);
   });
 
   it("sai em breve: hoje e próximos 14 dias, não depois nem passado", () => {

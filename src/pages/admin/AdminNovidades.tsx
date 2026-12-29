@@ -25,6 +25,9 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { usePagination } from "@/hooks/usePagination";
 import { ContentListFilters } from "@/components/admin/content/ContentListFilters";
+import { IncompleteBadge } from "@/components/admin/content/IncompleteBadge";
+import { TMDBSearchGrid } from "@/components/admin/content/TMDBSearchGrid";
+import { isIncompleteContent, tmdbKey } from "@/lib/contentCatalog";
 import { ContentListHeader } from "@/components/admin/content/ContentListHeader";
 import { ContentPagination } from "@/components/admin/content/ContentPagination";
 import { sortContent, useContentSelection, type ContentSortMode } from "@/components/admin/content/contentListUtils";
@@ -60,7 +63,7 @@ function useNovidadesSort() {
 const TMDB_IMG = "https://image.tmdb.org/t/p/w780";
 const ratingColor = (r: number) => (r >= 7 ? "text-emerald-400" : r >= 5 ? "text-amber-400" : "text-red-400");
 
-type FilterMode = "all" | "movie" | "series" | "inactive" | "no_genre";
+type FilterMode = "all" | "movie" | "series" | "inactive" | "incomplete";
 
 const BADGE_OPTIONS = [
   { value: "novidade", label: "🔥 Novidade" },
@@ -190,9 +193,8 @@ const NovidadeRow = ({
           </div>
           {m.genres ? (
             <p className="text-[11px] text-muted-foreground/60 mt-1 truncate">{m.genres}</p>
-          ) : (
-            <p className="text-[11px] text-amber-400/80 italic mt-1">sem gênero</p>
-          )}
+          ) : null}
+          <IncompleteBadge item={m} />
           {(m.runtime || m.seasons) && (
             <p className="text-[11px] text-muted-foreground/50 mt-0.5">
               {m.runtime ? `${Math.floor(m.runtime / 60)}h ${m.runtime % 60}min` : ""}
@@ -381,7 +383,7 @@ const AdminNovidades = () => {
   const clearQuery = () => { setQuery(""); setResults([]); setSearched(false); };
 
   const handleAdd = async (r: TMDBResult) => {
-    const existing = all.find((m) => m.tmdb_id === r.id && m.content_type === searchType);
+    const existing = all.find((m) => tmdbKey(m.content_type, m.tmdb_id) === tmdbKey(searchType, r.id));
     if (existing) { toast.info("Item já adicionado"); return; }
     setAddingId(r.id);
     try {
@@ -477,7 +479,7 @@ const AdminNovidades = () => {
       if (filter === "movie" && m.content_type !== "movie") return false;
       if (filter === "series" && m.content_type !== "series" && m.content_type !== "tv") return false;
       if (filter === "inactive" && m.active) return false;
-      if (filter === "no_genre" && m.genres) return false;
+      if (filter === "incomplete" && !isIncompleteContent(m)) return false;
       if (debouncedSearch) {
         const hay = `${m.title} ${m.genres || ""}`.toLowerCase();
         if (!hay.includes(debouncedSearch)) return false;
@@ -541,7 +543,7 @@ const AdminNovidades = () => {
     setDeleteTarget(null);
   };
 
-  const missingGenreCount = all.filter((m) => !m.genres).length;
+  const incompleteCount = all.filter((m) => isIncompleteContent(m)).length;
 
   // "Divulgar": pré-preenche o compositor de WhatsApp com o texto desta
   // novidade (handoff via sessionStorage, uso único). O dono revisa e
@@ -621,36 +623,12 @@ const AdminNovidades = () => {
           )}
 
           {results.length > 0 && (
-            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-2">
-              {results.map((r) => {
-                const already = all.some((m) => m.tmdb_id === r.id && m.content_type === searchType);
-                return (
-                  <div key={r.id} className="relative rounded-lg glass-panel overflow-hidden group">
-                    {r.poster_path ? (
-                      <img src={`${TMDB_IMG}${r.poster_path}`} alt={r.title || r.name} className="w-full aspect-[2/3] object-cover" loading="lazy" />
-                    ) : (
-                      <div className="w-full aspect-[2/3] flex items-center justify-center bg-white/[0.02]"><ImageOff className="h-6 w-6 text-muted-foreground/20" /></div>
-                    )}
-                    <div className="absolute top-1.5 right-1.5 flex items-center gap-1 bg-black/70 backdrop-blur-sm rounded-md px-1.5 py-0.5">
-                      <Star className={`h-2.5 w-2.5 fill-current ${ratingColor(r.vote_average || 0)}`} />
-                      <span className="text-[10px] font-bold tabular-nums">{r.vote_average?.toFixed(1)}</span>
-                    </div>
-                    <div className="p-2">
-                      <p className="text-[11px] font-semibold truncate">{r.title || r.name}</p>
-                    </div>
-                    <Button
-                      size="sm"
-                      className="absolute bottom-1.5 right-1.5 h-9 px-2.5 rounded-full text-[10px] shadow-lg"
-                      onClick={() => handleAdd(r)}
-                      disabled={addingId === r.id || already}
-                      aria-label={already ? `${r.title || r.name} já adicionado` : `Adicionar ${r.title || r.name}`}
-                    >
-                      {addingId === r.id ? <Loader2 className="h-3 w-3 animate-spin" /> : already ? "✓" : <Plus className="h-3 w-3" />}
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
+            <TMDBSearchGrid
+              results={results}
+              addingId={addingId}
+              isAdded={(r) => all.some((m) => tmdbKey(m.content_type, m.tmdb_id) === tmdbKey(searchType, r.id))}
+              onAdd={handleAdd}
+            />
           )}
         </div>
       </div>
@@ -662,13 +640,13 @@ const AdminNovidades = () => {
           selectionMode={selection.selectionMode}
           selectedCount={selection.selectedIds.size}
           totalCount={all.length}
-          incompleteCount={missingGenreCount}
-          incompleteLabel="sem gênero"
+          incompleteCount={incompleteCount}
+          incompleteLabel="incompletos"
           busy={busy}
           bulkRunning={bulkRunning}
           batchProgress={batchProgress}
           accentClass="text-amber-400"
-          onBatchIncomplete={() => missingGenreCount ? runBatch(all.filter((m) => !m.genres)) : toast.info("Todos os itens já têm gênero")}
+          onBatchIncomplete={() => incompleteCount ? runBatch(all.filter((m) => isIncompleteContent(m))) : toast.info("Todos os itens já estão completos")}
           onBatchAll={() => runBatch(all)}
           onEnterSelection={selection.enterSelection}
           onExitSelection={selection.exitSelection}
@@ -689,7 +667,7 @@ const AdminNovidades = () => {
               { value: "movie", label: "🎬 Filmes", count: all.filter((i) => i.content_type === "movie").length },
               { value: "series", label: "📺 Séries", count: all.filter((i) => i.content_type === "series" || i.content_type === "tv").length },
               { value: "inactive", label: "Inativos", count: all.filter((i) => !i.active).length },
-              { value: "no_genre", label: "Sem gênero", count: missingGenreCount },
+              { value: "incomplete", label: "Incompletos", count: incompleteCount },
             ]}
             activeChip={filter}
             onChipChange={(v) => { setFilter(v as FilterMode); pagination.goToPage(1); }}

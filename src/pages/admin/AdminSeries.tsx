@@ -29,6 +29,7 @@ import { SortableContentRow } from "@/components/admin/content/SortableContentRo
 import { CatalogFieldsDialog } from "@/components/admin/CatalogFieldsDialog";
 import { normalizeCatalogFields, type CatalogFields } from "@/lib/catalogFields";
 import { TMDBSearchGrid } from "@/components/admin/content/TMDBSearchGrid";
+import { isIncompleteContent } from "@/lib/contentCatalog";
 import { sortContent, usePersistedSort, useContentSelection } from "@/components/admin/content/contentListUtils";
 import { Clapperboard, Search, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -72,7 +73,7 @@ const AdminSeries = () => {
     const byStatus = all.filter((s) => {
       if (statusFilter === "active") return s.active;
       if (statusFilter === "inactive") return !s.active;
-      if (statusFilter === "incomplete") return !s.genre || !s.backdrop_url;
+      if (statusFilter === "incomplete") return isIncompleteContent(s);
       return true;
     });
     const bySearch = term
@@ -207,7 +208,7 @@ const AdminSeries = () => {
     toast.success(`${updated} de ${list.length} ${label} atualizadas!`);
   };
 
-  const incomplete = all.filter((s) => !s.genre || !s.backdrop_url);
+  const incomplete = all.filter((s) => isIncompleteContent(s));
   const activeCount = all.filter((s) => s.active).length;
   const totalCount = all.length;
   const ratedCount = all.filter((s) => s.rating != null).length;

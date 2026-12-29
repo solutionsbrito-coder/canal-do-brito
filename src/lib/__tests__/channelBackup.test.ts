@@ -3,6 +3,7 @@ import {
   buildChannelBackup,
   backupToMappingRows,
   parseChannelBackup,
+  computeChannelBackupDiff,
   libraryLightChipDefault,
   resolveLightChipOnSave,
 } from "../channelBackup";
@@ -177,5 +178,111 @@ describe("fundo claro (light_chip) não apaga a biblioteca", () => {
       ],
     });
     expect(rows[0].light_chip).toBe(false);
+  });
+});
+
+describe("diff de importação (novos/alterados/iguais antes de aplicar)", () => {
+  const globo = mapping({
+    id: "id-globo",
+    name: "Globo",
+    name_normalized: "globo",
+    logo_key: "globo",
+    sort_order: 1,
+    channel_type: "tv_aberta",
+    primary_color: null,
+    light_chip: true,
+  });
+  const sbt = mapping({ id: "id-sbt", name: "SBT", name_normalized: "sbt", logo_key: "sbt" });
+
+  it("classifica novo/alterado/igual e detalha campo a campo", () => {
+    const backup = buildChannelBackup(
+      [
+        mapping({ logo_key: "none", active: false }), // ESPN alterado
+        globo, // igual
+        mapping({ id: "id-novo", name: "Canal Novo", name_normalized: "canalnovo" }),
+      ],
+      [
+        alias, // já existe
+        { id: "a2", mapping_id: "id-espn", alias: "ESPN HD", alias_normalized: "espnhd" },
+      ],
+      "2026-12-29T00:00:00Z",
+    );
+    backup.aliases.push({ mapping_name_normalized: "fora-do-arquivo", alias: "Órfão" });
+
+    const diff = computeChannelBackupDiff(backup, [mapping(), globo, sbt], [alias]);
+    expect(diff.summary).toEqual({
+      newMappings: 1,
+      changedMappings: 1,
+      sameMappings: 1,
+      untouchedMappings: 1, // SBT fora do arquivo: importar não apaga
+      newAliases: 1,
+      existingAliases: 1,
+      skippedAliases: 1,
+    });
+    const espn = diff.entries.find((e) => e.nameNormalized === "espn")!;
+    expect(espn.status).toBe("changed");
+    expect(espn.changes.map((c) => c.field)).toEqual(
+      expect.arrayContaining(["logo_key", "active"]),
+    );
+    expect(espn.changes.find((c) => c.field === "active")).toMatchObject({
+      label: "Ativo",
+      from: "sim",
+      to: "não",
+    });
+    expect(diff.newAliasNames).toEqual(["ESPN HD"]);
+  });
+
+  it("backup antigo sem tipo/cor/fundo claro não conta como alteração (preserva o atual)", () => {
+    const old = parseChannelBackup(
+      JSON.stringify({
+        version: 1,
+        exportedAt: "2026-01-01T00:00:00Z",
+        mappings: [
+          {
+            name: "Globo",
+            name_normalized: "globo",
+            logo_key: "globo",
+            short: null,
+            active: true,
+            custom_logo_url: null,
+            sort_order: 1,
+          },
+        ],
+        aliases: [],
+      }),
+    );
+    const diff = computeChannelBackupDiff(old, [globo], []);
+    expect(diff.summary.changedMappings).toBe(0);
+    expect(diff.summary.sameMappings).toBe(1);
+  });
+
+  it("arquivo igual ao cadastro: nada a aplicar", () => {
+    const backup = buildChannelBackup([mapping(), globo], [alias]);
+    const diff = computeChannelBackupDiff(backup, [mapping(), globo], [alias]);
+    expect(diff.summary.newMappings).toBe(0);
+    expect(diff.summary.changedMappings).toBe(0);
+    expect(diff.summary.newAliases).toBe(0);
+    expect(diff.summary.sameMappings).toBe(2);
+  });
+
+  it("validação rejeita duplicado e nome normalizado incoerente", () => {
+    const dup = JSON.stringify({
+      version: 1,
+      exportedAt: "2026-01-01T00:00:00Z",
+      mappings: [
+        { name: "ESPN", name_normalized: "espn" },
+        { name: "ESPN", name_normalized: "espn" },
+      ],
+      aliases: [],
+    });
+    expect(() => parseChannelBackup(dup)).toThrow(/duplicado/);
+
+    const incoherent = JSON.stringify({
+      version: 1,
+      exportedAt: "2026-01-01T00:00:00Z",
+      mappings: [{ name: "ESPN 2", name_normalized: "espn" }],
+      aliases: [],
+    });
+    expect(() => parseChannelBackup(incoherent)).toThrow(/não corresponde/);
   });
 });

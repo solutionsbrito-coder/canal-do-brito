@@ -20,9 +20,14 @@ vi.mock("@/integrations/supabase/client", () => ({
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toastMock }));
 
-// jsdom lacks createImageBitmap/canvas — pass through original file.
+// jsdom lacks createImageBitmap/canvas. Simula o contrato real da
+// normalização: tudo (inclusive SVG) sai como PNG.
 vi.mock("@/lib/normalizeLogo", () => ({
-  normalizeLogoFile: vi.fn(async (f: File) => f),
+  normalizeLogoFile: vi.fn(async (f: File) =>
+    f.type === "image/svg+xml"
+      ? new File(["png"], f.name.replace(/\.svg$/i, ".png"), { type: "image/png" })
+      : f,
+  ),
 }));
 
 describe("ChannelLogoUpload", () => {
@@ -64,6 +69,21 @@ describe("ChannelLogoUpload", () => {
     await waitFor(() => expect(onUploaded).toHaveBeenCalledWith("https://cdn/test.png"));
     expect(mocks.upload).toHaveBeenCalled();
     expect(toastMock.success).toHaveBeenCalled();
+  });
+
+  it("uploads SVG rasterized as PNG (bucket nunca recebe o SVG cru)", async () => {
+    const { onUploaded } = setup();
+    const svg = new File(
+      [`<svg viewBox="0 0 10 10"><script>alert(1)</script></svg>`],
+      "logo.svg",
+      { type: "image/svg+xml" },
+    );
+    fireEvent.change(fileInput(), { target: { files: [svg] } });
+    await waitFor(() => expect(onUploaded).toHaveBeenCalledWith("https://cdn/test.png"));
+    const [path, file, opts] = mocks.upload.mock.calls[0];
+    expect(path).toMatch(/\.png$/);
+    expect(file.type).toBe("image/png");
+    expect(opts.contentType).toBe("image/png");
   });
 
   it("renders current logo preview when provided", () => {
