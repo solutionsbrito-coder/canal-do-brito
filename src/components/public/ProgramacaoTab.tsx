@@ -19,6 +19,7 @@ import { offsetDateStr } from "@/lib/whatsappText";
 import { isValidDateParam } from "@/lib/agendaRedirect";
 import { useChannelMappings } from "@/hooks/useChannelMappings";
 import { resolveChannel, resolveChannels } from "@/lib/channelResolver";
+import { sortChannelFilterOptions, type ChannelFilterOption } from "@/lib/channelFilterOptions";
 import { track } from "@/lib/analytics";
 import { toast } from "sonner";
 import {
@@ -314,19 +315,24 @@ const ProgramacaoTab = () => {
     return m;
   }, [games, channelMappings, aliasKeysByMappingId]);
   const channelOptions = useMemo(() => {
-    const counts = new Map<string, { name: string; count: number }>();
+    const counts = new Map<string, ChannelFilterOption>();
     for (const g of games) {
       for (const r of resolveChannels(g.channels, channelMappings)) {
         if (!r.key) continue;
         const cur = counts.get(r.key);
         if (cur) cur.count++;
-        else counts.set(r.key, { name: r.name, count: 1 });
+        else
+          counts.set(r.key, {
+            key: r.key,
+            name: r.name,
+            count: 1,
+            short: r.mapping?.short ?? null,
+            sortOrder: r.mapping?.sort_order ?? null,
+          });
       }
     }
-    return [...counts.entries()]
-      .map(([key, v]) => ({ key, ...v }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-      .slice(0, 14);
+    // Mais jogos hoje primeiro; empate pela ordem manual do admin.
+    return sortChannelFilterOptions([...counts.values()], 14);
   }, [games, channelMappings]);
 
   // Pipeline de filtros: busca → status → canal → time → competição → esporte
@@ -719,7 +725,7 @@ const ProgramacaoTab = () => {
               statusCounts={statusCounts}
               sort={sort}
               onSort={setSort}
-              channels={channelOptions.map((c) => ({ name: c.name, count: c.count, key: c.key }))}
+              channels={channelOptions.map((c) => ({ name: c.name, count: c.count, key: c.key, short: c.short }))}
               channel={channel}
               onChannel={setChannel}
               filtersOpen={filtersOpen}

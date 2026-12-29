@@ -82,10 +82,10 @@ describe("AdminCanaisLogos", () => {
     expect(screen.getByLabelText(/Nome do canal/i)).toBeInTheDocument();
   });
 
-  it("shows orphan empty-state when there are no orphans", async () => {
+  it("sem órfãos, abre direto em Cadastrados (aba inicial inteligente)", async () => {
     renderPage();
     await waitFor(() =>
-      expect(screen.getByText(/Todos os canais detectados já têm logo/i)).toBeInTheDocument()
+      expect(screen.getByText(/Nenhum canal cadastrado ainda/i)).toBeInTheDocument()
     );
   });
 

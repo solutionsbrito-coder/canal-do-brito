@@ -21,13 +21,14 @@ import {
   type ChannelAlias,
 } from "@/hooks/useChannelMappings";
 import { normalizeChannelName } from "@/components/public/channelLogos";
+import {
+  buildChannelBackup,
+  backupToMappingRows,
+  parseChannelBackup,
+  type ChannelBackupShape,
+} from "@/lib/channelBackup";
 
-type BackupShape = {
-  version: 1;
-  exportedAt: string;
-  mappings: Array<Partial<ChannelMapping>>;
-  aliases: Array<{ mapping_name_normalized: string; alias: string }>;
-};
+type BackupShape = ChannelBackupShape;
 
 const FILENAME = () => {
   const d = new Date();
@@ -54,31 +55,10 @@ export function ChannelMappingsBackup() {
       if (mErr) throw mErr;
       if (aErr) throw aErr;
 
-      const byId = new Map<string, ChannelMapping>(
-        ((mappings ?? []) as ChannelMapping[]).map((m) => [m.id, m])
+      const payload = buildChannelBackup(
+        (mappings ?? []) as ChannelMapping[],
+        (aliases ?? []) as ChannelAlias[],
       );
-
-      const payload: BackupShape = {
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        mappings: ((mappings ?? []) as ChannelMapping[]).map((m) => ({
-          name: m.name,
-          name_normalized: m.name_normalized,
-          logo_key: m.logo_key,
-          short: m.short,
-          active: m.active,
-          custom_logo_url: m.custom_logo_url,
-          light_chip: m.light_chip,
-          sort_order: m.sort_order,
-        })),
-        aliases: ((aliases ?? []) as ChannelAlias[])
-          .map((a) => {
-            const m = byId.get(a.mapping_id);
-            if (!m) return null;
-            return { mapping_name_normalized: m.name_normalized, alias: a.alias };
-          })
-          .filter((x): x is { mapping_name_normalized: string; alias: string } => !!x),
-      };
 
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -99,13 +79,10 @@ export function ChannelMappingsBackup() {
     setBusy("import");
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text);
-      if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.mappings) || !Array.isArray(parsed.aliases)) {
-        throw new Error("Formato inválido — esperado backup version 1");
-      }
+      const backup = parseChannelBackup(text);
       setPending({
-        backup: parsed as BackupShape,
-        summary: { mappings: parsed.mappings.length, aliases: parsed.aliases.length },
+        backup,
+        summary: { mappings: backup.mappings.length, aliases: backup.aliases.length },
       });
     } catch (e: any) {
       toast.error(e?.message ?? "Arquivo inválido");
@@ -120,19 +97,9 @@ export function ChannelMappingsBackup() {
     try {
       const { backup } = pending;
 
-      // 1) Upsert mappings by name_normalized
-      const mappingPayload = backup.mappings
-        .filter((m) => m.name && m.name_normalized)
-        .map((m) => ({
-          name: m.name!,
-          name_normalized: m.name_normalized!,
-          logo_key: m.logo_key ?? "none",
-          short: m.short ?? null,
-          active: m.active ?? true,
-          custom_logo_url: m.custom_logo_url ?? null,
-          light_chip: m.light_chip ?? false,
-          sort_order: m.sort_order ?? 0,
-        }));
+      // 1) Upsert mappings by name_normalized (inclui tipo/cor quando o
+      // backup os traz; backup antigo omite as chaves e preserva os atuais)
+      const mappingPayload = backupToMappingRows(backup);
 
       if (mappingPayload.length) {
         const { error } = await supabase

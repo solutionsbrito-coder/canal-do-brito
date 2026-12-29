@@ -166,7 +166,7 @@ function matchChannel(name: string, overrideLogoKey?: LogoKey, overrideShort?: s
   if (overrideLogoKey === "none") {
     return { ...base, logoKey: undefined, short: overrideShort ?? base.short };
   }
-  return base;
+  return overrideShort ? { ...base, short: overrideShort } : base;
 }
 
 function isCanalDoBrito(name: string) {
@@ -192,6 +192,12 @@ interface ChannelBadgeProps {
   name: string;
   size?: BadgeSize;
   className?: string;
+  /**
+   * Contexto compacto (filtro/mobile): exibe a abreviação (`short` do
+   * cadastro ou do built-in) quando existir. Sem `compact`, sempre o
+   * nome completo.
+   */
+  compact?: boolean;
 }
 
 const INITIALS_TEXT: Record<BadgeSize, string> = {
@@ -272,7 +278,7 @@ const ChannelIcon = ({
 };
 
 export const ChannelBadge = React.forwardRef<HTMLSpanElement, ChannelBadgeProps>(
-  ({ name, size = "md", className }, ref) => {
+  ({ name, size = "md", className, compact = false }, ref) => {
     const sizeCls = SIZE_CLASSES[size];
     const { data: overrides } = useChannelMappings();
 
@@ -341,13 +347,79 @@ export const ChannelBadge = React.forwardRef<HTMLSpanElement, ChannelBadgeProps>
           forceLightChip={override?.light_chip}
           version={override?.updated_at}
         />
-        {displayName}
+        {compact ? config.short ?? displayName : displayName}
       </span>
     );
   }
 );
 
 ChannelBadge.displayName = "ChannelBadge";
+
+/**
+ * Badge renderizado a partir de valores explícitos, SEM consultar o banco.
+ * Usado no preview do formulário do admin: mostra exatamente o que está
+ * sendo editado (logo escolhida/upload, cor, fundo claro, abreviação),
+ * mesmo antes de salvar.
+ */
+export const ChannelBadgeStatic = ({
+  name,
+  size = "md",
+  className,
+  compact = false,
+  logoKey,
+  customUrl,
+  primaryColor,
+  lightChip,
+  short,
+}: {
+  name: string;
+  size?: BadgeSize;
+  className?: string;
+  compact?: boolean;
+  logoKey?: LogoKey;
+  customUrl?: string | null;
+  primaryColor?: string | null;
+  lightChip?: boolean;
+  short?: string | null;
+}) => {
+  const config = matchChannel(name, logoKey, short?.trim() || null);
+  const rgb = primaryColor ? hexToRgb(primaryColor) : null;
+  const brandStyle = rgb
+    ? {
+        borderColor: `rgba(${rgb}, 0.55)`,
+        color: primaryColor!,
+        backgroundImage: `linear-gradient(90deg, rgba(${rgb}, 0.22), rgba(${rgb}, 0.10))`,
+        boxShadow: `0 0 12px rgba(${rgb}, 0.22)`,
+      }
+    : undefined;
+  const noLogo = !customUrl && !config.logoKey;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center font-bold shrink-0 border bg-gradient-to-r whitespace-nowrap",
+        SIZE_CLASSES[size],
+        noLogo ? "border-dashed" : null,
+        rgb ? "" : config.gradient,
+        rgb ? "" : config.text,
+        rgb ? "" : config.border,
+        rgb ? "" : config.glow,
+        className
+      )}
+      style={brandStyle}
+    >
+      <ChannelIcon
+        logoKey={config.logoKey}
+        emoji={config.emoji}
+        size={size}
+        alt={`${name} logo`}
+        channelName={name}
+        customUrl={customUrl}
+        forceLightChip={lightChip}
+      />
+      {compact ? config.short ?? name : name}
+    </span>
+  );
+};
 
 /** Só a logo (ou iniciais) de um canal — para chips de filtro compactos. */
 export const ChannelMiniLogo = ({ name, size = "sm" }: { name: string; size?: BadgeSize }) => {
