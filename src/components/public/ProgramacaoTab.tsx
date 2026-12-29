@@ -2,7 +2,7 @@ import { useMemo, useState, useEffect, useCallback, useRef, type CSSProperties }
 import { useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { Radio, Clock, SearchX, RefreshCw, AlertCircle, Share2, Star } from "lucide-react";
+import { Radio, Clock, Search, SearchX, RefreshCw, AlertCircle, Share2, Star, X } from "lucide-react";
 import { PremiumCTA } from "@/components/public/cinema/PremiumCTA";
 import { useAllDailyGamesRange, type DailyGame } from "@/hooks/useDailyGames";
 import { useRealtimeDailyGames } from "@/hooks/useRealtimeDailyGames";
@@ -15,7 +15,7 @@ import {
   midnightInSaoPaulo,
 } from "@/lib/gameUtils";
 import { groupGamesBySport } from "@/lib/agendaGrouping";
-import { matchesTeamNickname } from "@/lib/teamNicknames";
+import { findMatchesInOtherDays, gameMatchesSearch, normalizeSearchText } from "@/lib/agendaSearch";
 import {
   agendaTitleFor,
   allowedScheduleDates,
@@ -310,9 +310,16 @@ const ProgramacaoTab = () => {
     });
     return m;
   }, [channelMappings]);
+  const allRangeGames = useMemo(
+    () =>
+      dedupGames(
+        (gamesQuery.data ?? []).filter((g) => !g.archived && g.active),
+      ),
+    [gamesQuery.data],
+  );
   const channelInfoById = useMemo(() => {
     const m = new Map<string, { keys: Set<string>; text: string }>();
-    for (const g of games) {
+    for (const g of allRangeGames) {
       const resolved = resolveChannels(g.channels, channelMappings);
       const keys = new Set<string>();
       const parts: string[] = [];
@@ -329,7 +336,7 @@ const ProgramacaoTab = () => {
       m.set(g.id, { keys, text: norm(parts.filter(Boolean).join(" ")) });
     }
     return m;
-  }, [games, channelMappings, aliasKeysByMappingId]);
+  }, [allRangeGames, channelMappings, aliasKeysByMappingId]);
   const channelOptions = useMemo(() => {
     const counts = new Map<string, ChannelFilterOption>();
     for (const g of games) {
@@ -358,7 +365,6 @@ const ProgramacaoTab = () => {
     const compQ = norm(competition);
     // Chave do canal buscado ("ESPN2" → espn2, "Sportv" → sportv, alias "PFC" → premiere)
     const qChannelKey = q ? resolveChannel(search, channelMappings).key : "";
-    const qCompact = q.replace(/[^a-z0-9+]/g, "");
     return games.filter((g) => {
       if (onlyMine && !matchesFollowed({ ...g, sport: detectedSport(g) }, followPrefs)) return false;
       if (!matchesStatus(g, status)) return false;
@@ -366,24 +372,31 @@ const ProgramacaoTab = () => {
       if (channel && !(info?.keys.has(channel) ?? false)) return false;
       if (teamQ && !norm(`${g.home_team} ${g.away_team ?? ""}`).includes(teamQ)) return false;
       if (compQ && !norm(g.competition).includes(compQ)) return false;
-      if (q) {
-        const sport = detectedSport(g);
-        const hay = norm(
-          [g.home_team, g.away_team, g.competition, g.competition_detail, sportLabelFor(sport), sport]
-            .filter(Boolean)
-            .join(" "),
-        );
-        if (hay.includes(q)) return true;
-        if (matchesTeamNickname(search, g.home_team, g.away_team)) return true;
-        if (!info) return false;
-        if (qChannelKey && info.keys.has(qChannelKey)) return true;
-        if (info.text.includes(q)) return true;
-        if (qCompact.length >= 2 && [...info.keys].some((k) => k.includes(qCompact))) return true;
-        return false;
-      }
+      if (q) return gameMatchesSearch(g, search, info, qChannelKey);
       return true;
     });
   }, [games, search, status, channel, team, competition, matchesStatus, channelInfoById, channelMappings, onlyMine, followPrefs]);
+
+  // Busca entre dias (Lote B): jogo de amanhã buscado hoje aparece
+  // aqui, com o dia nomeado, em vez de "não encontrado" falso.
+  const otherDayMatches = useMemo(() => {
+    if (!normalizeSearchText(search)) return [];
+    const qChannelKey = resolveChannel(search, channelMappings).key;
+    const gamesByDate = scheduleDates.map((d) => ({
+      date: d,
+      games: dedupGames(allRangeGames.filter((g) => belongsToDayView(g, d))),
+    }));
+    return findMatchesInOtherDays(gamesByDate, date, search, channelInfoById, qChannelKey);
+  }, [search, scheduleDates, allRangeGames, date, channelInfoById, channelMappings]);
+
+  const goToDateKeepingSearch = (newDate: string) => {
+    if (!isAllowedScheduleDate(newDate, today)) return;
+    const next = new URLSearchParams(params);
+    if (newDate === today) next.delete("date");
+    else next.set("date", newDate);
+    setParams(next, { replace: true });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const grouped = useMemo(
     () => groupGamesBySport(filtered, statusById),
@@ -601,6 +614,71 @@ const ProgramacaoTab = () => {
             );
           })}
         </nav>
+        {/* Busca no topo (Lote B): visível na primeira tela e válida
+            para todos os dias publicados, não só o selecionado. */}
+        <div className="relative mt-3">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/50" aria-hidden />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar time, competição ou canal…"
+            aria-label="Buscar jogo por time, competição ou canal em todos os dias"
+            enterKeyHint="search"
+            className="w-full min-h-11 rounded-full border border-white/12 bg-white/[0.05] pl-10 pr-11 text-base md:text-sm text-white placeholder:text-white/45 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Limpar busca"
+              className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-white/70 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
+            >
+              <X className="w-4 h-4" aria-hidden />
+            </button>
+          )}
+        </div>
+        {otherDayMatches.length > 0 && (
+          <section className="mt-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3" aria-label="Resultados em outros dias">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-white/70">
+              Em outros dias
+            </h2>
+            <ul className="mt-2 space-y-1">
+              {otherDayMatches.flatMap(({ date: matchDate, games: matches }) =>
+                matches.slice(0, 5).map((g) => {
+                  const offset = Math.round(
+                    (Date.parse(`${matchDate}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000,
+                  );
+                  const dayLabel =
+                    offset === -1
+                      ? "Ontem"
+                      : offset === 1
+                        ? "Amanhã"
+                        : format(midnightInSaoPaulo(matchDate), "EEE dd/MM", { locale: ptBR });
+                  return (
+                    <li key={`${matchDate}-${g.id}`}>
+                      <button
+                        type="button"
+                        onClick={() => goToDateKeepingSearch(matchDate)}
+                        className="flex w-full min-h-11 items-center gap-2 rounded-xl px-2.5 text-left text-[13px] text-white/85 transition hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ff87]/70"
+                        aria-label={`Ver ${g.home_team}${g.away_team ? ` contra ${g.away_team}` : ""} ${dayLabel.toLowerCase()} às ${g.game_time.slice(0, 5)}`}
+                      >
+                        <span className="shrink-0 rounded-full bg-[#00ff87]/15 px-2 py-0.5 text-xs font-bold text-[#00ff87]">
+                          {dayLabel}
+                        </span>
+                        <span className="shrink-0 font-semibold tabular-nums">{g.game_time.slice(0, 5)}</span>
+                        <span className="min-w-0 truncate">
+                          {g.away_team ? `${g.home_team} × ${g.away_team}` : g.home_team}
+                          {g.competition ? <span className="text-white/55"> · {g.competition}</span> : null}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                }),
+              )}
+            </ul>
+          </section>
+        )}
         <p className="text-[13px] text-white/70 mt-2">
           {subtitle} ·{" "}
           <span className="text-white font-semibold">

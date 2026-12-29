@@ -1,4 +1,5 @@
-import { Clock } from "lucide-react";
+import { Bell, Clock } from "lucide-react";
+import { scrollToGame } from "@/lib/scrollToGame";
 import type { Highlight } from "./highlightsCuration";
 import { detectedSport } from "./highlightsCuration";
 import { themeFor } from "./gamePremiumTheme";
@@ -126,6 +127,18 @@ export const HighlightsCarousel = ({ highlights }: Props) => {
                     <ChannelBadge name={game.channels[0]} size="sm" />
                   </div>
                 )}
+
+                {/* CTA (Lote B): destaque leva ao card, onde ficam
+                    canal completo e o lembrete */}
+                <button
+                  type="button"
+                  onClick={() => scrollToGame(game.id)}
+                  className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[#00ff87] px-3.5 text-[12px] font-black uppercase tracking-wide text-[#07080a] transition active:scale-95 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                  aria-label={`Ver ${game.home_team}${game.away_team ? ` contra ${game.away_team}` : ""} na programação e ativar lembrete`}
+                >
+                  <Bell className="w-3.5 h-3.5" aria-hidden />
+                  Ver e lembrar
+                </button>
               </article>
             );
           })}

@@ -35,15 +35,16 @@ const AgendaRedirect = () => {
     try {
       window.dispatchEvent(
         new CustomEvent("legacy-agenda-redirect", {
-          detail: { from: `/agenda${location.search}${location.hash}`, to: target },
+          detail: { from: `${location.pathname}${location.search}${location.hash}`, to: target },
         })
       );
     } catch {}
   }
+  // replace: o voltar do navegador não cai de novo na rota antiga
+  // (sem armadilha de histórico nem loop de redirect).
   return <Navigate to={target} replace />;
 };
 const E2EModals = lazy(() => import("./pages/E2EModals"));
-const SchedulePage = lazy(() => import("./pages/SchedulePage"));
 const SlugFallback = lazy(() => import("./components/SlugFallback"));
 const UpdateAvailableBanner = lazy(() => import("./components/UpdateAvailableBanner"));
 
@@ -71,7 +72,10 @@ const App = () => (
               <Route path="/meus-jogos" element={<Index />} />
               <Route path="/filmes-e-series" element={<Index />} />
               <Route path="/agenda" element={<AgendaRedirect />} />
-              <Route path="/agenda-esportiva" element={<SchedulePage />} />
+              {/* Lote B: a segunda agenda antiga (/agenda-esportiva,
+                  SchedulePage órfã e defasada) redireciona para a
+                  Programação canônica, preservando date/UTMs. */}
+              <Route path="/agenda-esportiva" element={<AgendaRedirect />} />
               <Route path="/s/:slug" element={<ShareRedirect />} />
               <Route path="/assinar" element={<Assinar />} />
               <Route path="/login" element={<Login />} />
