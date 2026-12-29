@@ -40,6 +40,9 @@ import { ChannelLogoUpload } from "@/components/admin/ChannelLogoUpload";
 import { ChannelPreviewStage } from "@/components/admin/ChannelPreviewStage";
 import { ChannelAliasesEditor } from "@/components/admin/ChannelAliasesEditor";
 import { ChannelMappingsBackup } from "@/components/admin/ChannelMappingsBackup";
+import { ChannelAliasHygiene } from "@/components/admin/ChannelAliasHygiene";
+import { ChannelBucketReport } from "@/components/admin/ChannelBucketReport";
+import { planRenameAlias } from "@/lib/channelAliases";
 import { libraryLightChipDefault, resolveLightChipOnSave } from "@/lib/channelBackup";
 import {
   DndContext,
@@ -302,9 +305,70 @@ const AdminCanaisLogos = () => {
         channel_type: f.channel_type,
         primary_color: /^#[0-9a-fA-F]{6}$/.test(f.primary_color.trim()) ? f.primary_color.trim().toLowerCase() : null,
       };
+      let renameAliasKept: string | null = null;
       if (f.id) {
+        // Renomear mantém o nome antigo como apelido (item 7): jogos já
+        // publicados guardam o nome como texto e precisam continuar
+        // resolvendo para a logo. Se o apelido não puder ser criado, a
+        // renomeação NÃO acontece em silêncio.
+        const { data: previous } = await supabase
+          .from("channel_logo_mappings")
+          .select("name, name_normalized")
+          .eq("id", f.id)
+          .maybeSingle();
+        const plan = planRenameAlias({
+          previousName: previous?.name,
+          previousNormalized: previous?.name_normalized,
+          nextName: trimmedName,
+          existingAliasNormalized: (allAliases ?? [])
+            .filter((a) => a.mapping_id === f.id)
+            .map((a) => a.alias_normalized),
+        });
+        const renamed = !!previous && previous.name_normalized !== nameNorm;
+        if (renamed) {
+          // Conflitos antes de gravar qualquer coisa: nome novo já é
+          // apelido de outro canal, ou nome antigo já pertence a outro.
+          const candidates = plan.action === "create-alias" ? [trimmedName, plan.alias] : [trimmedName];
+          for (const candidate of candidates) {
+            const { data: coll, error: collErr } = await supabase.rpc("check_alias_collision", {
+              _alias: candidate,
+              _exclude_mapping_id: f.id,
+            });
+            if (collErr) throw collErr;
+            const collision = (coll ?? [])[0];
+            if (collision) {
+              throw new Error(
+                `Não renomeei "${previous!.name}" para "${trimmedName}": "${candidate}" já está ligado a "${collision.mapping_name ?? collision.conflicting_value}". Resolva o conflito na higiene de apelidos e tente de novo.`
+              );
+            }
+          }
+        }
         const { error } = await supabase.from("channel_logo_mappings").update(payload).eq("id", f.id);
         if (error) throw error;
+        if (plan.action === "create-alias") {
+          const { error: aErr } = await supabase.from("channel_aliases").insert({
+            mapping_id: f.id,
+            alias: plan.alias,
+            alias_normalized: plan.aliasNormalized,
+          });
+          if (aErr) {
+            // Tenta desfazer a renomeação: histórico quebrado em silêncio
+            // é pior que salvar de novo.
+            const { error: revertErr } = await supabase
+              .from("channel_logo_mappings")
+              .update({ name: previous!.name, name_normalized: previous!.name_normalized })
+              .eq("id", f.id);
+            if (!revertErr) {
+              throw new Error(
+                `Não foi possível manter "${plan.alias}" como apelido (${aErr.message}); a renomeação foi desfeita e o canal continua "${previous!.name}".`
+              );
+            }
+            throw new Error(
+              `ATENÇÃO: o canal foi renomeado para "${trimmedName}", mas o apelido "${plan.alias}" NÃO foi criado (${aErr.message}) e não consegui desfazer. Adicione "${plan.alias}" como apelido manualmente para o histórico continuar resolvendo.`
+            );
+          }
+          renameAliasKept = plan.alias;
+        }
       } else {
         const { data: created, error } = await supabase
           .from("channel_logo_mappings")
@@ -333,9 +397,14 @@ const AdminCanaisLogos = () => {
           if (skipped.length) toast.warning(`Apelidos ignorados por conflito: ${skipped.join(", ")}`);
         }
       }
+      return { renameAliasKept };
     },
-    onSuccess: () => {
-      toast.success("Mapeamento salvo");
+    onSuccess: ({ renameAliasKept }) => {
+      toast.success(
+        renameAliasKept
+          ? `Mapeamento salvo · "${renameAliasKept}" mantido como apelido`
+          : "Mapeamento salvo"
+      );
       qc.invalidateQueries({ queryKey: ["channel_logo_mappings_admin"] });
       qc.invalidateQueries({ queryKey: CHANNEL_MAPPINGS_QK, refetchType: "active" });
       qc.invalidateQueries({ queryKey: ["discovered-channels"] });
@@ -783,6 +852,7 @@ const AdminCanaisLogos = () => {
     sortMode === "manual" && !search && statusFilter === "todos" && typeFilter === "todos";
 
   const coverage = discovered.coverage ?? 100;
+  const weightedCoverage = discovered.weightedCoverage ?? coverage;
   const topOrphans = discovered.topOrphans ?? [];
 
   return (
@@ -860,9 +930,19 @@ const AdminCanaisLogos = () => {
             {checkingLogos && (
               <span className="text-[11px] text-muted-foreground">verificando logos…</span>
             )}
-            <span className="tabular-nums font-bold text-primary">{coverage}%</span>
+            <span className="tabular-nums font-bold text-primary">{coverage}% dos canais</span>
+            <span className="tabular-nums font-bold text-sky-300" title="Ponderada pelas aparições em jogos na janela de 90 dias">
+              {weightedCoverage}% dos jogos (90d)
+            </span>
           </span>
         </div>
+        <p className="text-[11px] text-muted-foreground">
+          Mesma resolução do site público (nome oficial, apelido, sufixo HD e regras embutidas):
+          variante que já exibe logo não conta como órfã.
+          {typeof discovered.totalGames === "number" && discovered.totalGames > 0 && (
+            <> {discovered.coveredGames} de {discovered.totalGames} aparições em jogos com logo.</>
+          )}
+        </p>
         <div
           className="h-2 w-full overflow-hidden rounded-full bg-muted/40"
           role="progressbar"
@@ -904,6 +984,8 @@ const AdminCanaisLogos = () => {
         )}
       </div>
 
+      <ChannelAliasHygiene mappings={rows ?? []} aliases={allAliases ?? []} />
+
       {stats.orphans > 0 && (
         <button
           onClick={() => selectTab("orphans")}
@@ -925,7 +1007,7 @@ const AdminCanaisLogos = () => {
         >
           <Wrench className="h-4 w-4 text-primary" /> Ferramentas
           <span className="text-xs font-normal text-muted-foreground">
-            Teste de matching e preview
+            Teste de matching, preview e bucket
           </span>
           <ChevronDown
             className={`ml-auto h-4 w-4 text-muted-foreground transition-transform ${toolsOpen ? "rotate-180" : ""}`}
@@ -956,6 +1038,8 @@ const AdminCanaisLogos = () => {
             <div id="preview-stage">
               <ChannelPreviewStage value={previewChannel} onChange={setPreviewChannel} />
             </div>
+
+            <ChannelBucketReport mappings={rows ?? []} />
           </div>
         )}
       </div>
@@ -1264,6 +1348,24 @@ const AdminCanaisLogos = () => {
               <p className="text-[10px] text-muted-foreground">
                 Normalizado: <code>{normalizeChannelName(form.name) || "—"}</code>
               </p>
+              {form.id && (() => {
+                const previous = (rows ?? []).find((r) => r.id === form.id);
+                const plan = planRenameAlias({
+                  previousName: previous?.name,
+                  previousNormalized: previous?.name_normalized,
+                  nextName: form.name,
+                  existingAliasNormalized: (allAliases ?? [])
+                    .filter((a) => a.mapping_id === form.id)
+                    .map((a) => a.alias_normalized),
+                });
+                if (plan.action !== "create-alias") return null;
+                return (
+                  <p className="text-[11px] text-amber-200">
+                    Ao salvar, o nome antigo “{plan.alias}” vira apelido deste canal,
+                    para os jogos já publicados continuarem resolvendo.
+                  </p>
+                );
+              })()}
             </div>
 
             <div className="space-y-2">
@@ -1785,6 +1887,11 @@ const ChannelCard = ({
             )}
           </div>
           <div className="mt-1 font-semibold truncate text-sm">{channel.name}</div>
+          {(channel.variants?.length ?? 0) > 1 && (
+            <div className="text-[10px] text-muted-foreground truncate" title={channel.variants!.join(", ")}>
+              variantes nos jogos: {channel.variants!.join(", ")}
+            </div>
+          )}
           {m && !m.active && (
             <div className="text-[10px] text-amber-300">Inativo</div>
           )}

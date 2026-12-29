@@ -1,5 +1,5 @@
 import type { ChannelMapping, ChannelAlias } from "@/hooks/useChannelMappings";
-import { LOGO_REGISTRY } from "@/components/public/channelLogos";
+import { LOGO_REGISTRY, normalizeChannelName } from "@/components/public/channelLogos";
 
 /**
  * Backup (export/import) dos mapeamentos de canais.
@@ -157,5 +157,178 @@ export function parseChannelBackup(text: string): ChannelBackupShape {
   ) {
     throw new Error("Formato inválido — esperado backup version 1");
   }
+  // Validação de conteúdo: nada entra sem nome/chave coerentes nem
+  // duplicado silencioso dentro do próprio arquivo.
+  const seen = new Set<string>();
+  for (const [i, m] of parsed.mappings.entries()) {
+    if (!m || typeof m.name !== "string" || !m.name.trim() ||
+        typeof m.name_normalized !== "string" || !m.name_normalized) {
+      throw new Error(`Backup inválido: mapeamento ${i + 1} sem nome ou nome normalizado`);
+    }
+    if (normalizeChannelName(m.name) !== m.name_normalized) {
+      throw new Error(
+        `Backup inválido: "${m.name}" tem nome normalizado "${m.name_normalized}" ` +
+        `que não corresponde ao nome (esperado "${normalizeChannelName(m.name)}")`,
+      );
+    }
+    if (seen.has(m.name_normalized)) {
+      throw new Error(`Backup inválido: canal duplicado no arquivo ("${m.name}")`);
+    }
+    seen.add(m.name_normalized);
+  }
+  for (const [i, a] of parsed.aliases.entries()) {
+    if (!a || typeof a.mapping_name_normalized !== "string" || !a.mapping_name_normalized ||
+        typeof a.alias !== "string" || !a.alias.trim() || !normalizeChannelName(a.alias)) {
+      throw new Error(`Backup inválido: apelido ${i + 1} sem canal ou sem texto válido`);
+    }
+  }
   return parsed as ChannelBackupShape;
+}
+
+/* ------------------------------------------------------------------ */
+/* Diff de importação (Lote D, item 8)                                 */
+/*                                                                     */
+/* Antes, importar sobrescrevia mapeamentos de mesmo nome sem mostrar */
+/* o que mudava. O diff compara o que SERIA gravado (linhas de        */
+/* upsert, já com as regras de backup antigo) com o cadastro atual,   */
+/* campo a campo, para o dono confirmar sabendo o efeito. Cancelar    */
+/* não toca em nada: a importação só roda após a confirmação.         */
+/* ------------------------------------------------------------------ */
+
+export type BackupFieldChange = {
+  field: string;
+  label: string;
+  from: string;
+  to: string;
+};
+
+export type BackupDiffEntry = {
+  name: string;
+  nameNormalized: string;
+  status: "new" | "changed" | "same";
+  changes: BackupFieldChange[];
+};
+
+export type ChannelBackupDiff = {
+  entries: BackupDiffEntry[];
+  summary: {
+    newMappings: number;
+    changedMappings: number;
+    sameMappings: number;
+    /** Canais atuais fora do arquivo: a importação não os apaga nem altera. */
+    untouchedMappings: number;
+    newAliases: number;
+    existingAliases: number;
+    /** Apelidos cujo canal não está no arquivo: serão ignorados. */
+    skippedAliases: number;
+  };
+  newAliasNames: string[];
+};
+
+const FIELD_LABELS: Record<string, string> = {
+  name: "Nome",
+  logo_key: "Logo da biblioteca",
+  short: "Abreviação",
+  active: "Ativo",
+  custom_logo_url: "Logo enviada (URL)",
+  light_chip: "Fundo claro",
+  sort_order: "Ordem",
+  channel_type: "Tipo",
+  primary_color: "Cor principal",
+};
+
+function displayValue(field: string, value: unknown): string {
+  if (value === null || value === undefined || value === "") return "(vazio)";
+  if (typeof value === "boolean") return value ? "sim" : "não";
+  const text = String(value);
+  return text.length > 60 ? `${text.slice(0, 57)}…` : text;
+}
+
+function comparable(field: string, value: unknown): unknown {
+  if (field === "active" || field === "light_chip") return value === true;
+  if (field === "sort_order") return typeof value === "number" ? value : 0;
+  return value ?? null;
+}
+
+export function computeChannelBackupDiff(
+  backup: ChannelBackupShape,
+  currentMappings: readonly ChannelMapping[],
+  currentAliases: readonly ChannelAlias[],
+): ChannelBackupDiff {
+  const rows = backupToMappingRows(backup);
+  const currentByNorm = new Map(currentMappings.map((m) => [m.name_normalized, m]));
+  const entries: BackupDiffEntry[] = [];
+  let newMappings = 0;
+  let changedMappings = 0;
+  let sameMappings = 0;
+
+  for (const row of rows) {
+    const current = currentByNorm.get(row.name_normalized);
+    if (!current) {
+      newMappings += 1;
+      entries.push({ name: row.name, nameNormalized: row.name_normalized, status: "new", changes: [] });
+      continue;
+    }
+    const changes: BackupFieldChange[] = [];
+    for (const field of Object.keys(FIELD_LABELS)) {
+      // Chave omitida na linha (backup antigo sem o campo) = preserva o
+      // valor atual na importação, logo não é mudança.
+      if (!(field in row)) continue;
+      const to = (row as Record<string, unknown>)[field];
+      const from = (current as unknown as Record<string, unknown>)[field];
+      if (comparable(field, from) !== comparable(field, to)) {
+        changes.push({
+          field,
+          label: FIELD_LABELS[field],
+          from: displayValue(field, from),
+          to: displayValue(field, to),
+        });
+      }
+    }
+    if (changes.length) changedMappings += 1;
+    else sameMappings += 1;
+    entries.push({
+      name: row.name,
+      nameNormalized: row.name_normalized,
+      status: changes.length ? "changed" : "same",
+      changes,
+    });
+  }
+
+  const backupNorms = new Set(rows.map((r) => r.name_normalized));
+  const existingAliasNorms = new Set(
+    currentAliases.map((a) => a.alias_normalized || normalizeChannelName(a.alias)),
+  );
+  let newAliases = 0;
+  let existingAliases = 0;
+  let skippedAliases = 0;
+  const newAliasNames: string[] = [];
+  const countedAliasNorms = new Set<string>();
+  for (const a of backup.aliases) {
+    const aliasNorm = normalizeChannelName(a.alias);
+    if (!aliasNorm || countedAliasNorms.has(aliasNorm)) continue;
+    countedAliasNorms.add(aliasNorm);
+    if (!backupNorms.has(a.mapping_name_normalized)) {
+      skippedAliases += 1;
+    } else if (existingAliasNorms.has(aliasNorm)) {
+      existingAliases += 1;
+    } else {
+      newAliases += 1;
+      newAliasNames.push(a.alias);
+    }
+  }
+
+  return {
+    entries,
+    summary: {
+      newMappings,
+      changedMappings,
+      sameMappings,
+      untouchedMappings: currentMappings.filter((m) => !backupNorms.has(m.name_normalized)).length,
+      newAliases,
+      existingAliases,
+      skippedAliases,
+    },
+    newAliasNames,
+  };
 }

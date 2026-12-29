@@ -3,8 +3,10 @@ import { CSS } from "@dnd-kit/utilities";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { AlertTriangle, GripVertical, ImageOff, Pencil, RefreshCw, Star, Trash2 } from "lucide-react";
-import { missingCatalogFields, normalizeCatalogFields, type CatalogFields } from "@/lib/catalogFields";
+import { GripVertical, ImageOff, Pencil, RefreshCw, Star, Trash2 } from "lucide-react";
+import { missingCatalogFields, normalizeCatalogFields } from "@/lib/catalogFields";
+import { catalogAvailability, missingContentFields } from "@/lib/contentCatalog";
+import { IncompleteBadge } from "./IncompleteBadge";
 
 const ratingColor = (r: number) => (r >= 7 ? "text-emerald-400" : r >= 5 ? "text-amber-400" : "text-red-400");
 
@@ -26,17 +28,14 @@ export interface ContentRowItem {
   leaves_at?: string | null;
 }
 
-/** Lista o que falta para o item ficar "completo" na vitrine pública. */
-export const getMissingFields = (item: ContentRowItem): string[] => {
-  const missing: string[] = [];
-  if (!item.poster_url) missing.push("pôster");
-  if (!item.backdrop_url) missing.push("fundo");
-  if (!item.genre) missing.push("gênero");
-  if (!item.overview) missing.push("sinopse");
-  if (!item.year) missing.push("ano");
-  missing.push(...missingCatalogFields(normalizeCatalogFields(item)));
-  return missing;
-};
+/**
+ * O que falta para o item ficar "completo" — definição única do
+ * Lote D (missingContentFields) + pendências do catálogo próprio.
+ */
+export const getMissingFields = (item: ContentRowItem): string[] => [
+  ...missingContentFields(item),
+  ...missingCatalogFields(normalizeCatalogFields(item)),
+];
 
 interface SortableContentRowProps {
   item: ContentRowItem;
@@ -138,19 +137,15 @@ export const SortableContentRow = ({
           )}
           {item.genre && <span className={`${genreClass} truncate`}>• {item.genre}</span>}
           {item.featured ? <span className="text-amber-300">• Destaque</span> : null}
-          {item.available_in_catalog === false ? <span className="text-white/50">• Fora do catálogo</span> : null}
-          {item.leaves_at ? <span className="text-white/50">• Sai em {item.leaves_at}</span> : null}
+          {catalogAvailability(item) === "fora_do_catalogo" ? <span className="text-white/50">• Fora do catálogo (não aparece na vitrine)</span> : null}
+          {catalogAvailability(item) === "saiu" ? <span className="text-white/50">• Saiu do catálogo em {item.leaves_at} (não aparece na vitrine)</span> : null}
+          {catalogAvailability(item) === "disponivel" && item.leaves_at ? <span className="text-white/50">• Sai em {item.leaves_at}</span> : null}
           {item.catalog_category ? <span className="text-white/50 truncate">• {item.catalog_category}</span> : null}
         </p>
-        {(() => {
-          const missing = getMissingFields(item);
-          return missing.length > 0 ? (
-            <p className="text-[10px] text-amber-400/80 mt-0.5 truncate" title={`Faltando: ${missing.join(", ")}`}>
-              <AlertTriangle className="inline h-2.5 w-2.5 mr-1 -mt-px" aria-hidden />
-              Falta {missing.join(", ")}
-            </p>
-          ) : null;
-        })()}
+        <IncompleteBadge
+          item={item}
+          extraMissing={missingCatalogFields(normalizeCatalogFields(item))}
+        />
       </div>
 
       <div className="flex items-center gap-0.5 shrink-0">

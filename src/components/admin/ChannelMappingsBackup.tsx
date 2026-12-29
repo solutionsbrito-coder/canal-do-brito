@@ -3,7 +3,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -25,7 +24,9 @@ import {
   buildChannelBackup,
   backupToMappingRows,
   parseChannelBackup,
+  computeChannelBackupDiff,
   type ChannelBackupShape,
+  type ChannelBackupDiff,
 } from "@/lib/channelBackup";
 
 type BackupShape = ChannelBackupShape;
@@ -42,7 +43,7 @@ export function ChannelMappingsBackup() {
   const [busy, setBusy] = useState<"export" | "import" | null>(null);
   const [pending, setPending] = useState<{
     backup: BackupShape;
-    summary: { mappings: number; aliases: number };
+    diff: ChannelBackupDiff;
   } | null>(null);
 
   const handleExport = async () => {
@@ -80,10 +81,20 @@ export function ChannelMappingsBackup() {
     try {
       const text = await file.text();
       const backup = parseChannelBackup(text);
-      setPending({
+      // Diff contra o cadastro ATUAL antes de qualquer escrita: o dono
+      // confirma vendo novos/alterados/iguais. Cancelar não toca em nada.
+      const [{ data: mappings, error: mErr }, { data: aliases, error: aErr }] = await Promise.all([
+        supabase.from("channel_logo_mappings").select("*"),
+        supabase.from("channel_aliases").select("*"),
+      ]);
+      if (mErr) throw mErr;
+      if (aErr) throw aErr;
+      const diff = computeChannelBackupDiff(
         backup,
-        summary: { mappings: backup.mappings.length, aliases: backup.aliases.length },
-      });
+        (mappings ?? []) as ChannelMapping[],
+        (aliases ?? []) as ChannelAlias[],
+      );
+      setPending({ backup, diff });
     } catch (e: any) {
       toast.error(e?.message ?? "Arquivo inválido");
     } finally {
@@ -119,20 +130,22 @@ export function ChannelMappingsBackup() {
         (refreshed ?? []).map((r: any) => [r.name_normalized as string, r.id as string])
       );
 
-      // 3) Upsert aliases (skip ones whose mapping wasn't found / collisions)
-      const aliasRows = backup.aliases
-        .map((a) => {
-          const mappingId = idByNorm.get(a.mapping_name_normalized);
-          if (!mappingId || !a.alias) return null;
-          const aliasNorm = normalizeChannelName(a.alias);
-          if (!aliasNorm) return null;
-          return {
-            mapping_id: mappingId,
-            alias: a.alias,
-            alias_normalized: aliasNorm,
-          };
-        })
-        .filter((x): x is { mapping_id: string; alias: string; alias_normalized: string } => !!x);
+      // 3) Upsert aliases (skip ones whose mapping wasn't found / collisions).
+      // Deduplica dentro do próprio arquivo: apelido repetido derrubava o
+      // insert inteiro por violação de unicidade.
+      const aliasByNorm = new Map<string, { mapping_id: string; alias: string; alias_normalized: string }>();
+      for (const a of backup.aliases) {
+        const mappingId = idByNorm.get(a.mapping_name_normalized);
+        if (!mappingId || !a.alias) continue;
+        const aliasNorm = normalizeChannelName(a.alias);
+        if (!aliasNorm || aliasByNorm.has(aliasNorm)) continue;
+        aliasByNorm.set(aliasNorm, {
+          mapping_id: mappingId,
+          alias: a.alias,
+          alias_normalized: aliasNorm,
+        });
+      }
+      const aliasRows = Array.from(aliasByNorm.values());
 
       let aliasInserted = 0;
       if (aliasRows.length) {
@@ -159,11 +172,22 @@ export function ChannelMappingsBackup() {
       );
       setPending(null);
     } catch (e: any) {
+      // O diálogo continua aberto para o dono ver o erro e decidir;
+      // nada é fechado em silêncio como se tivesse dado certo.
       toast.error(e?.message ?? "Erro ao importar");
     } finally {
       setBusy(null);
     }
   };
+
+  const summary = pending?.diff.summary;
+  const nothingToApply =
+    !!summary &&
+    summary.newMappings === 0 &&
+    summary.changedMappings === 0 &&
+    summary.newAliases === 0;
+  const changedEntries = pending?.diff.entries.filter((e) => e.status === "changed") ?? [];
+  const newEntries = pending?.diff.entries.filter((e) => e.status === "new") ?? [];
 
   return (
     <>
@@ -209,28 +233,98 @@ export function ChannelMappingsBackup() {
         }}
       />
 
-      <AlertDialog open={!!pending} onOpenChange={(o) => !o && setPending(null)}>
-        <AlertDialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
+      <AlertDialog open={!!pending} onOpenChange={(o) => !o && busy !== "import" && setPending(null)}>
+        <AlertDialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg max-h-[85vh] overflow-y-auto">
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirmar importação</AlertDialogTitle>
+            <AlertDialogTitle>Revisar importação</AlertDialogTitle>
             <AlertDialogDescription asChild>
-              <div className="space-y-2 text-sm">
-                <p>
-                  O arquivo contém <strong>{pending?.summary.mappings}</strong> mapeamentos e{" "}
-                  <strong>{pending?.summary.aliases}</strong> aliases.
-                </p>
-                <p className="text-muted-foreground">
-                  Mapeamentos com mesmo nome normalizado serão sobrescritos. Aliases já existentes
-                  (mesmo alias normalizado) serão ignorados para evitar conflitos.
-                </p>
+              <div className="space-y-3 text-sm">
+                {summary && (
+                  <>
+                    <div className="flex flex-wrap gap-1.5" aria-label="Resumo do diff">
+                      <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-100">
+                        {summary.newMappings} novo{summary.newMappings === 1 ? "" : "s"}
+                      </span>
+                      <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-100">
+                        {summary.changedMappings} alterado{summary.changedMappings === 1 ? "" : "s"}
+                      </span>
+                      <span className="rounded-full border border-border/50 bg-card/40 px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
+                        {summary.sameMappings} igual{summary.sameMappings === 1 ? "" : "is"}
+                      </span>
+                      <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-100">
+                        {summary.newAliases} apelido{summary.newAliases === 1 ? "" : "s"} novo{summary.newAliases === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                    <p className="text-muted-foreground">
+                      {summary.existingAliases > 0 && (
+                        <>{summary.existingAliases} apelido(s) já existem e serão mantidos. </>
+                      )}
+                      {summary.skippedAliases > 0 && (
+                        <>{summary.skippedAliases} apelido(s) apontam para canal fora do arquivo e serão ignorados. </>
+                      )}
+                      {summary.untouchedMappings > 0 && (
+                        <>{summary.untouchedMappings} canal(is) atuais fora do arquivo ficam como estão — importar não apaga nada.</>
+                      )}
+                    </p>
+                    {nothingToApply && (
+                      <p className="font-semibold text-emerald-200">
+                        O arquivo é igual ao cadastro atual: nada a aplicar.
+                      </p>
+                    )}
+                  </>
+                )}
+
+                {newEntries.length > 0 && (
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Canais novos</p>
+                    <p className="text-xs text-muted-foreground">{newEntries.map((e) => e.name).join(", ")}</p>
+                  </div>
+                )}
+
+                {changedEntries.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      O que muda nos canais existentes
+                    </p>
+                    <ul className="max-h-56 space-y-2 overflow-y-auto rounded border border-border/40 bg-card/30 p-2 text-xs">
+                      {changedEntries.map((e) => (
+                        <li key={e.nameNormalized}>
+                          <span className="font-semibold text-foreground">{e.name}</span>
+                          <ul className="mt-0.5 space-y-0.5 text-muted-foreground">
+                            {e.changes.map((c) => (
+                              <li key={c.field}>
+                                {c.label}: <span className="line-through opacity-70">{c.from}</span>
+                                {" → "}
+                                <span className="text-foreground">{c.to}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {(pending?.diff.newAliasNames.length ?? 0) > 0 && (
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">Apelidos novos</p>
+                    <p className="text-xs text-muted-foreground">{pending!.diff.newAliasNames.join(", ")}</p>
+                  </div>
+                )}
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-col-reverse gap-2 sm:flex-row">
-            <AlertDialogCancel className="min-h-11">Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmImport} className="min-h-11">
-              Importar
-            </AlertDialogAction>
+            <AlertDialogCancel className="min-h-11" disabled={busy === "import"}>
+              Cancelar (não altera nada)
+            </AlertDialogCancel>
+            <Button
+              onClick={confirmImport}
+              disabled={busy === "import" || nothingToApply}
+              className="min-h-11"
+            >
+              {busy === "import" ? "Importando…" : "Aplicar importação"}
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

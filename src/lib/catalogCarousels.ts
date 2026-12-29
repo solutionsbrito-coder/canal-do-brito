@@ -1,17 +1,22 @@
 /**
- * Carrosséis do catálogo próprio (Lote 2).
+ * Carrosséis do catálogo próprio (Lote 2 + Lote D).
  *
- * Regra: SÓ entra título disponível no catálogo próprio. Títulos com
- * available_in_catalog = false NUNCA aparecem aqui como disponíveis —
- * nem em "Novos", nem em "Em alta", nem em "Maratonar". (Títulos
- * pré-Lote 1 chegam com null e valem como disponíveis, igual ao
- * padrão do Lote 1, até o admin preencher o formulário.)
+ * Regra: SÓ entra título visível na vitrine — disponível no catálogo
+ * próprio E que ainda não saiu (leaves_at passado sai da vitrine;
+ * ver isVisibleInVitrine em contentCatalog). Títulos pré-Lote 1
+ * chegam com null e valem como disponíveis.
+ *
+ * Lote D: dedup por tipo:tmdb_id e prateleiras SEM repetição entre si
+ * (antes o mesmo pôster aparecia em Novos + Em alta + Maratonar e
+ * ainda nas prateleiras cinema). Prioridade: Em alta (destaque do
+ * admin) > Novos (recentes) > Maratonar (séries restantes).
  *
  * "Sai em breve" = leaves_at dentro dos próximos 14 dias (ou hoje).
  * A comparação usa a data local de Brasília, como o resto do app.
  */
 
 import { normalizeCatalogFields } from "@/lib/catalogFields";
+import { dedupeByTmdb, isVisibleInVitrine } from "@/lib/contentCatalog";
 import { getLocalDateString } from "@/lib/gameUtils";
 
 export interface CatalogTitle {
@@ -26,10 +31,12 @@ export interface CatalogTitle {
   catalog_category: string | null;
   featured: boolean;
   leaves_at: string | null;
+  tmdb_id: number | null;
 }
 
 type RawTitle = {
   id: string;
+  tmdb_id?: number | null;
   title: string;
   poster_url: string | null;
   year: number | null;
@@ -63,12 +70,19 @@ export function toCatalogTitle(
     catalog_category: f.catalog_category,
     featured: f.featured,
     leaves_at: f.leaves_at,
+    tmdb_id: raw.tmdb_id ?? null,
   };
 }
 
-/** Só os disponíveis — o filtro que todos os carrosséis usam. */
-export function onlyAvailable(titles: CatalogTitle[]): CatalogTitle[] {
-  return titles.filter((t) => t.available_in_catalog);
+/**
+ * Só os visíveis na vitrine (disponível e ainda não saiu) — o filtro
+ * que todos os carrosséis usam. `today` injetável para teste.
+ */
+export function onlyAvailable(
+  titles: CatalogTitle[],
+  today?: string,
+): CatalogTitle[] {
+  return titles.filter((t) => isVisibleInVitrine(t, today));
 }
 
 /** leaves_at hoje ou nos próximos `days` dias (padrão 14). */
@@ -100,16 +114,30 @@ export interface CatalogCarousels {
 export function buildCatalogCarousels(
   movies: RawTitle[],
   series: RawTitle[],
+  today?: string,
 ): CatalogCarousels {
-  const all = onlyAvailable([
-    ...movies.map((m) => toCatalogTitle("movie", m)),
-    ...series.map((s) => toCatalogTitle("series", s)),
-  ]);
+  const all = dedupeByTmdb(
+    onlyAvailable(
+      [
+        ...movies.map((m) => toCatalogTitle("movie", m)),
+        ...series.map((s) => toCatalogTitle("series", s)),
+      ],
+      today,
+    ),
+    (t) => t.kind,
+    (t) => t.tmdb_id,
+  );
   const byRecent = [...all].sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const novos = byRecent.slice(0, 12);
-  const emAlta = all.filter((t) => t.featured).slice(0, 12);
-  const seriesOnly = all.filter((t) => t.kind === "series");
-  const maratonar =
-    seriesOnly.length > 0 ? seriesOnly.slice(0, 12) : byRecent.slice(0, 12);
+  // Prateleiras disjuntas: quem já apareceu numa não repete na outra.
+  const used = new Set<string>();
+  const take = (pool: CatalogTitle[]) => {
+    const shelf = pool.filter((t) => !used.has(`${t.kind}:${t.id}`)).slice(0, 12);
+    shelf.forEach((t) => used.add(`${t.kind}:${t.id}`));
+    return shelf;
+  };
+  const emAlta = take(byRecent.filter((t) => t.featured));
+  const novos = take(byRecent);
+  const seriesRest = byRecent.filter((t) => t.kind === "series" && !used.has(`${t.kind}:${t.id}`));
+  const maratonar = take(seriesRest.length > 0 ? seriesRest : byRecent);
   return { novos, emAlta, maratonar };
 }

@@ -4,9 +4,11 @@ import { useAllMovies, useAddMovie, useToggleMovie, useDeleteMovie, useUpdateMov
 import { useRealtimeMovies } from "@/hooks/useRealtimeMovies";
 import { usePagination } from "@/hooks/usePagination";
 import { ContentListFilters } from "@/components/admin/content/ContentListFilters";
+import { TMDBSearchGrid } from "@/components/admin/content/TMDBSearchGrid";
 import { SortableContentRow } from "@/components/admin/content/SortableContentRow";
 import { CatalogFieldsDialog } from "@/components/admin/CatalogFieldsDialog";
 import { normalizeCatalogFields, type CatalogFields } from "@/lib/catalogFields";
+import { isIncompleteContent } from "@/lib/contentCatalog";
 import { sortContent, usePersistedSort } from "@/components/admin/content/contentListUtils";
 
 import {
@@ -88,7 +90,7 @@ const AdminFilmes = () => {
     const byStatus = allMovies.filter((m) => {
       if (statusFilter === "active") return m.active;
       if (statusFilter === "inactive") return !m.active;
-      if (statusFilter === "incomplete") return !m.genre || !m.backdrop_url;
+      if (statusFilter === "incomplete") return isIncompleteContent(m);
       return true;
     });
     const bySearch = term
@@ -238,7 +240,7 @@ const AdminFilmes = () => {
 
   const handleBatchUpdate = async () => {
     if (!movies || movies.length === 0) return;
-    const needsUpdate = movies.filter((m) => !m.genre || !m.backdrop_url);
+    const needsUpdate = movies.filter((m) => isIncompleteContent(m));
     if (needsUpdate.length === 0) { toast.info("Todos os filmes já estão completos"); return; }
     await runBatch(needsUpdate, "filmes incompletos");
   };
@@ -256,7 +258,7 @@ const AdminFilmes = () => {
 
   const activeCount = movies?.filter((m) => m.active).length || 0;
   const totalCount = movies?.length || 0;
-  const missingDataCount = movies?.filter((m) => !m.genre || !m.backdrop_url).length || 0;
+  const missingDataCount = movies?.filter((m) => isIncompleteContent(m)).length || 0;
   const ratedCount = movies?.filter((m) => m.rating != null).length || 0;
   const avgRating = ratedCount
     ? (movies!.reduce((s, m) => s + (m.rating || 0), 0) / ratedCount)
@@ -351,42 +353,12 @@ const AdminFilmes = () => {
           )}
 
           {results.length > 0 && (
-            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-2">
-              {results.map((r) => {
-                const alreadyAdded = movies?.some((m) => m.tmdb_id === r.id);
-                return (
-                  <div key={r.id} className="relative rounded-lg glass-panel overflow-hidden group">
-                    {r.poster_path ? (
-                      <img src={`${TMDB_IMG}${r.poster_path}`} alt={r.title || r.name} className="w-full aspect-[2/3] object-cover" loading="lazy" />
-                    ) : (
-                      <div className="w-full aspect-[2/3] flex items-center justify-center bg-white/[0.02]"><ImageOff className="h-6 w-6 text-muted-foreground/20" /></div>
-                    )}
-                    {alreadyAdded && (
-                      <div className="absolute top-1 right-1 px-1 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 flex items-center" aria-label="Já adicionado">
-                        <Check className="h-2.5 w-2.5" strokeWidth={3} />
-                      </div>
-                    )}
-                    <div className="p-2">
-                      <p className="text-[10px] font-semibold truncate">{r.title || r.name}</p>
-                      <div className="flex items-center gap-1 text-[9px] text-muted-foreground mt-0.5">
-                        <Star className={`h-2 w-2 fill-current ${ratingColor(r.vote_average || 0)}`} />
-                        <span>{r.vote_average?.toFixed(1)}</span>
-                      </div>
-                    </div>
-                    <Button
-                      size="sm"
-                      disabled={addingId === r.id || alreadyAdded}
-                      className="absolute bottom-0 left-0 right-0 rounded-none h-9 text-[10px] opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 transition-opacity"
-                      onClick={() => handleAdd(r)}
-                      aria-label={`Adicionar ${r.title || r.name} ao catálogo`}
-                    >
-                      {addingId === r.id ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Plus className="h-3 w-3 mr-1" />}
-                      {alreadyAdded ? "Adicionado" : "Add"}
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
+            <TMDBSearchGrid
+              results={results}
+              addingId={addingId}
+              isAdded={(r) => !!movies?.some((m) => m.tmdb_id === r.id)}
+              onAdd={handleAdd}
+            />
           )}
         </div>
       </div>

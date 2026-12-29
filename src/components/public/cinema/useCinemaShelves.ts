@@ -2,6 +2,11 @@ import { useMemo } from "react";
 import { useActiveNewsReleases, type NewsRelease } from "@/hooks/useNewsReleases";
 import { useActiveMovies } from "@/hooks/useMovies";
 import { useActiveSeries } from "@/hooks/useSeries";
+import {
+  dedupeByTmdb,
+  isVisibleInVitrine,
+  tmdbKey,
+} from "@/lib/contentCatalog";
 
 /**
  * Normalized item consumed by the cinema UI (hero, posters, CTA).
@@ -23,7 +28,7 @@ export interface CinemaItem {
 }
 
 export interface CinemaShelf {
-  id: "lancamentos" | "filmes" | "series";
+  id: "lancamentos";
   title: string;
   emoji: string;
   items: CinemaItem[];
@@ -54,10 +59,10 @@ interface UseCinemaShelvesResult {
   isFetching: boolean;
   heroItems: CinemaItem[];
   shelves: CinemaShelf[];
-  /** Combined list (deduped by tmdb_id when possible) for trailer prefetch. */
+  /** Combined list (deduped by tipo:tmdb_id) for trailer prefetch. */
   trailerLookup: Array<{ tmdb_id: number | null; content_type: string }>;
   releases: NewsRelease[]; // raw releases for filtered grid + search modal
-  /** Unified list (releases + featured movies + featured series) in NewsRelease shape, deduped by tmdb_id. */
+  /** Unified list (releases + featured movies + featured series) in NewsRelease shape, deduped by tipo:tmdb_id, só visíveis na vitrine. */
   allItems: NewsRelease[];
 }
 
@@ -71,7 +76,46 @@ export const useCinemaShelves = (): UseCinemaShelvesResult => {
   const series = seriesQ.data ?? [];
 
   return useMemo(() => {
-    const releaseItems = releases.map(fromRelease);
+    // Lote D — uma fonte por prateleira, sem pôster repetido:
+    //  - hero + "Lançamentos" vêm SÓ de Novidades (news_releases);
+    //  - Filmes/Séries aparecem SÓ nos carrosséis do catálogo próprio
+    //    (CatalogCarousels), que já dizem disponibilidade/saída.
+    // Antes Filmes/Séries da Semana repetiam os mesmos títulos dos
+    // carrosséis (pôster até 4×) e ignoravam fora-do-catálogo/saída.
+    //
+    // Título marcado fora do catálogo ou que já saiu (leaves_at
+    // passado) some de TODA a vitrine — inclusive da Novidade com o
+    // mesmo tipo:tmdb_id. Novidade sem correspondente no catálogo
+    // continua (é anúncio de chegada).
+    const hiddenKeys = new Set<string>();
+    for (const m of movies) {
+      const k = tmdbKey("movie", m.tmdb_id);
+      if (k && !isVisibleInVitrine(m)) hiddenKeys.add(k);
+    }
+    for (const s of series) {
+      const k = tmdbKey("series", s.tmdb_id);
+      if (k && !isVisibleInVitrine(s)) hiddenKeys.add(k);
+    }
+    const visibleMovies = dedupeByTmdb(
+      movies.filter((m) => isVisibleInVitrine(m)),
+      () => "movie",
+      (m) => m.tmdb_id,
+    );
+    const visibleSeries = dedupeByTmdb(
+      series.filter((s) => isVisibleInVitrine(s)),
+      () => "series",
+      (s) => s.tmdb_id,
+    );
+    const visibleReleases = dedupeByTmdb(
+      releases.filter((r) => {
+        const k = tmdbKey(r.content_type, r.tmdb_id);
+        return !k || !hiddenKeys.has(k);
+      }),
+      (r) => r.content_type,
+      (r) => r.tmdb_id,
+    );
+
+    const releaseItems = visibleReleases.map(fromRelease);
 
     const heroPriority = (b?: string) =>
       b === "lancamento" ? 0 : b === "estreia" ? 1 : b === "exclusivo" ? 2 : b === "nova_temporada" ? 3 : 4;
@@ -85,94 +129,73 @@ export const useCinemaShelves = (): UseCinemaShelvesResult => {
       (i) => i.badge_type === "lancamento" || i.badge_type === "estreia"
     );
 
-    const movieShelf: CinemaItem[] = movies.map((m) => ({
-      id: `movie:${m.id}`,
-      source: "movie",
-      title: m.title,
-      content_type: "movie",
-      poster_url: m.poster_url,
-      backdrop_url: m.backdrop_url,
-      overview: m.overview,
-      rating: m.rating,
-      year: m.year,
-      genres: m.genre,
-      tmdb_id: m.tmdb_id,
-    }));
-
-    const seriesShelf: CinemaItem[] = series.map((s) => ({
-      id: `series:${s.id}`,
-      source: "series",
-      title: s.title,
-      content_type: "series",
-      poster_url: s.poster_url,
-      backdrop_url: s.backdrop_url,
-      overview: s.overview,
-      rating: s.rating,
-      year: s.year,
-      genres: s.genre,
-      tmdb_id: s.tmdb_id,
-    }));
-
     const shelves: CinemaShelf[] = [
       { id: "lancamentos", title: "Lançamentos", emoji: "🆕", items: lancamentos },
-      { id: "filmes", title: "Filmes da Semana", emoji: "🎬", items: movieShelf },
-      { id: "series", title: "Séries da Semana", emoji: "📺", items: seriesShelf },
     ].filter((s) => s.items.length > 0) as CinemaShelf[];
 
-    const trailerLookup = [...releaseItems, ...movieShelf, ...seriesShelf]
-      .filter((i) => i.tmdb_id)
-      .map((i) => ({ tmdb_id: i.tmdb_id, content_type: i.content_type }));
+    const trailerLookup = dedupeByTmdb(
+      [
+        ...releaseItems,
+        ...visibleMovies.map((m) => ({ tmdb_id: m.tmdb_id, content_type: "movie" })),
+        ...visibleSeries.map((s) => ({ tmdb_id: s.tmdb_id, content_type: "series" })),
+      ].filter((i) => i.tmdb_id),
+      (i) => i.content_type,
+      (i) => i.tmdb_id,
+    ).map((i) => ({ tmdb_id: i.tmdb_id, content_type: i.content_type }));
 
-    // Build unified list in NewsRelease shape, deduped by tmdb_id (releases win).
-    const seenTmdb = new Set<number>();
-    releases.forEach((r) => { if (r.tmdb_id) seenTmdb.add(r.tmdb_id); });
-    const movieAsRelease: NewsRelease[] = movies
-      .filter((m) => !m.tmdb_id || !seenTmdb.has(m.tmdb_id))
-      .map((m) => ({
-        id: `movie:${m.id}`,
-        title: m.title,
-        content_type: "movie",
-        badge_type: "novidade",
-        image_url: m.poster_url,
-        overview: m.overview,
-        year: m.year,
-        rating: m.rating,
-        tmdb_id: m.tmdb_id,
-        active: true,
-        display_order: 0,
-        added_by: null,
-        created_at: m.created_at,
-        genres: m.genre,
-        runtime: null,
-        seasons: null,
-        tagline: null,
-        backdrop_url: m.backdrop_url,
-      }));
-    movies.forEach((m) => { if (m.tmdb_id) seenTmdb.add(m.tmdb_id); });
-    const seriesAsRelease: NewsRelease[] = series
-      .filter((s) => !s.tmdb_id || !seenTmdb.has(s.tmdb_id))
-      .map((s) => ({
-        id: `series:${s.id}`,
-        title: s.title,
-        content_type: "series",
-        badge_type: "novidade",
-        image_url: s.poster_url,
-        overview: s.overview,
-        year: s.year,
-        rating: s.rating,
-        tmdb_id: s.tmdb_id,
-        active: true,
-        display_order: 0,
-        added_by: null,
-        created_at: s.created_at,
-        genres: s.genre,
-        runtime: null,
-        seasons: null,
-        tagline: null,
-        backdrop_url: s.backdrop_url,
-      }));
+    // Lista unificada (grade/busca/stats), dedup por tipo:tmdb_id —
+    // filme e série com o mesmo id do TMDB são títulos distintos e
+    // os dois ficam. Novidades vencem na repetição exata.
+    const movieAsRelease: NewsRelease[] = visibleMovies.map((m) => ({
+      id: `movie:${m.id}`,
+      title: m.title,
+      content_type: "movie",
+      badge_type: "novidade",
+      image_url: m.poster_url,
+      overview: m.overview,
+      year: m.year,
+      rating: m.rating,
+      tmdb_id: m.tmdb_id,
+      active: true,
+      display_order: 0,
+      added_by: null,
+      created_at: m.created_at,
+      genres: m.genre,
+      runtime: null,
+      seasons: null,
+      tagline: null,
+      backdrop_url: m.backdrop_url,
+      publish_at: null,
+      expires_at: null,
+    }));
+    const seriesAsRelease: NewsRelease[] = visibleSeries.map((s) => ({
+      id: `series:${s.id}`,
+      title: s.title,
+      content_type: "series",
+      badge_type: "novidade",
+      image_url: s.poster_url,
+      overview: s.overview,
+      year: s.year,
+      rating: s.rating,
+      tmdb_id: s.tmdb_id,
+      active: true,
+      display_order: 0,
+      added_by: null,
+      created_at: s.created_at,
+      genres: s.genre,
+      runtime: null,
+      seasons: null,
+      tagline: null,
+      backdrop_url: s.backdrop_url,
+      publish_at: null,
+      expires_at: null,
+    }));
 
-    const allItems: NewsRelease[] = [...releases, ...movieAsRelease, ...seriesAsRelease];
+    const allItems: NewsRelease[] = dedupeByTmdb(
+      [...visibleReleases, ...movieAsRelease, ...seriesAsRelease],
+      (i) => i.content_type,
+      (i) => i.tmdb_id,
+    );
 
     return {
       isLoading: releasesQ.isLoading || moviesQ.isLoading || seriesQ.isLoading,
@@ -187,7 +210,7 @@ export const useCinemaShelves = (): UseCinemaShelvesResult => {
       heroItems,
       shelves,
       trailerLookup,
-      releases,
+      releases: visibleReleases,
       allItems,
     };
   }, [releases, movies, series, releasesQ.isLoading, moviesQ.isLoading, seriesQ.isLoading, releasesQ.isError, moviesQ.isError, seriesQ.isError, releasesQ.isFetching, moviesQ.isFetching, seriesQ.isFetching]);

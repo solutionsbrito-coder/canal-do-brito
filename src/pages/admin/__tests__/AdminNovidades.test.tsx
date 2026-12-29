@@ -59,9 +59,9 @@ const wrap = (ui: React.ReactElement) => {
 
 const baseItem = (overrides: any = {}) => ({
   id: "1", tmdb_id: 100, title: "Duna 2", active: true,
-  content_type: "movie", badge_type: "novidade", image_url: null, backdrop_url: null,
+  content_type: "movie", badge_type: "novidade", image_url: "p.jpg", backdrop_url: "b.jpg",
   year: 2024, genres: "Ficção", display_order: 0, runtime: 165, seasons: null,
-  overview: null, rating: 8.2, tagline: null, added_by: null, created_at: "2026-01-01",
+  overview: "sinopse", rating: 8.2, tagline: null, added_by: null, created_at: "2026-01-01",
   ...overrides,
 });
 
@@ -101,14 +101,14 @@ describe("AdminNovidades", () => {
     expect(screen.getByText("Ficção")).toBeInTheDocument();
   });
 
-  it("destaca itens sem gênero com botão de batch update", () => {
+  it("destaca itens incompletos com botão de batch update", () => {
     itemList = [
       baseItem({ id: "1", tmdb_id: 1, title: "X", genres: null }),
       baseItem({ id: "2", tmdb_id: 2, title: "Y", content_type: "series", genres: null, display_order: 1 }),
     ];
     wrap(<AdminNovidades />);
-    expect(screen.getByText(/2 sem gênero/)).toBeInTheDocument();
-    expect(screen.getAllByText("sem gênero").length).toBe(2);
+    expect(screen.getByText(/2 incompletos/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Incompleto · falta categoria\/gênero/).length).toBe(2);
   });
 
   it("filtra a lista por busca de título (debounced)", async () => {
@@ -125,13 +125,13 @@ describe("AdminNovidades", () => {
     expect(screen.getByText("Duna 2")).toBeInTheDocument();
   });
 
-  it("filtra por chip 'Sem gênero'", () => {
+  it("filtra por chip 'Incompletos'", () => {
     itemList = [
       baseItem({ id: "1", title: "Com gênero" }),
       baseItem({ id: "2", title: "Sem gênero item", genres: null, display_order: 1 }),
     ];
     wrap(<AdminNovidades />);
-    fireEvent.click(screen.getByRole("button", { name: /^Sem gênero · 1$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Incompletos · 1$/ }));
     expect(screen.getByText("Sem gênero item")).toBeInTheDocument();
     expect(screen.queryByText("Com gênero")).not.toBeInTheDocument();
   });

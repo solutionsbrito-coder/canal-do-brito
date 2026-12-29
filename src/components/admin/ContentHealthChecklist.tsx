@@ -9,6 +9,10 @@ import { useChannelMappings } from "@/hooks/useChannelMappings";
 import { resolveChannels, mappingHasLogo } from "@/lib/channelResolver";
 import { builtinLogoKey } from "@/components/public/ChannelBadge";
 import { isChannelFragment } from "@/components/public/channelLogos";
+import {
+  isIncompleteContent,
+  type ContentCompletenessFields,
+} from "@/lib/contentCatalog";
 
 type Level = "ok" | "warn" | "error";
 
@@ -24,9 +28,9 @@ interface Props {
   todayGames: DailyGame[] | undefined;
   tomorrowGames: DailyGame[] | undefined;
   banners: { active: boolean; expires_at: string | null }[] | undefined;
-  movies: { active: boolean; genre: string | null; backdrop_url: string | null }[] | undefined;
-  series: { active: boolean; genre: string | null; backdrop_url: string | null }[] | undefined;
-  news: { active: boolean; genres: string | null }[] | undefined;
+  movies: ({ active: boolean } & ContentCompletenessFields)[] | undefined;
+  series: ({ active: boolean } & ContentCompletenessFields)[] | undefined;
+  news: ({ active: boolean } & ContentCompletenessFields)[] | undefined;
   isLoading: boolean;
 }
 
@@ -145,9 +149,9 @@ export const ContentHealthChecklist = ({ todayGames, tomorrowGames, banners, mov
       list.push({ id: "banners", level: "warn", label: `${expired} banner${expired === 1 ? "" : "s"} vencido${expired === 1 ? "" : "s"} ainda ativo${expired === 1 ? "" : "s"}`, route: "/admin/programacao?tab=categories" });
     }
 
-    const incompleteMovies = (movies ?? []).filter((m) => m.active && (!m.genre || !m.backdrop_url)).length;
-    const incompleteSeries = (series ?? []).filter((s) => s.active && (!s.genre || !s.backdrop_url)).length;
-    const incompleteNews = (news ?? []).filter((n) => n.active && !n.genres).length;
+    const incompleteMovies = (movies ?? []).filter((m) => m.active && isIncompleteContent(m)).length;
+    const incompleteSeries = (series ?? []).filter((s) => s.active && isIncompleteContent(s)).length;
+    const incompleteNews = (news ?? []).filter((n) => n.active && isIncompleteContent(n)).length;
     const incomplete = incompleteMovies + incompleteSeries + incompleteNews;
     if (incomplete > 0) {
       const parts = [
@@ -158,7 +162,7 @@ export const ContentHealthChecklist = ({ todayGames, tomorrowGames, banners, mov
       list.push({
         id: "incomplete",
         level: "warn",
-        label: `${incomplete} conteúdo${incomplete === 1 ? "" : "s"} incompleto${incomplete === 1 ? "" : "s"} (gênero/imagem)`,
+        label: `${incomplete} conteúdo${incomplete === 1 ? "" : "s"} incompleto${incomplete === 1 ? "" : "s"} (pôster/fundo/sinopse/categoria/ano)`,
         detail: parts.join(" · "),
         route: incompleteMovies ? "/admin/filmes" : incompleteSeries ? "/admin/series" : "/admin/novidades",
       });

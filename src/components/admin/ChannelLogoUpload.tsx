@@ -42,10 +42,13 @@ export function ChannelLogoUpload({ channelName, currentUrl, onUploaded, onClear
     setBusy(true);
     try {
       // Auto-trim + center + reescala para 256x256 PNG transparente.
-      // SVG passa direto (vetorial, já normalizado pelo viewBox).
+      // SVG é rasterizado para PNG no caminho (sanitização por
+      // construção): o bucket público nunca recebe o SVG cru.
       const normalized = await normalizeLogoFile(file, { size: 256, padding: 0.08 });
-      const ext = normalized.type === "image/svg+xml" ? "svg" : "png";
-      const path = `${slugify(channelName || "canal")}-${Date.now()}.${ext}`;
+      if (normalized.type !== "image/png") {
+        throw new Error("Não foi possível converter a logo para PNG; nada foi enviado");
+      }
+      const path = `${slugify(channelName || "canal")}-${Date.now()}.png`;
       const { error } = await supabase.storage
         .from("channel-logos")
         .upload(path, normalized, {
@@ -115,7 +118,7 @@ export function ChannelLogoUpload({ channelName, currentUrl, onUploaded, onClear
               <div className="font-medium text-foreground">
                 {busy ? "Enviando…" : "Arraste um arquivo ou clique"}
               </div>
-              <div>PNG · SVG · WEBP · até 400 KB · auto-recorte e centralização</div>
+              <div>PNG · SVG · WEBP · até 400 KB · vira PNG 256×256 com auto-recorte</div>
             </div>
           </>
         )}

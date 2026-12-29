@@ -8,6 +8,7 @@ import {
   isLeavingSoon,
   type CatalogTitle,
 } from "@/lib/catalogCarousels";
+import { catalogAvailability, type CatalogAvailability } from "@/lib/contentCatalog";
 
 /**
  * Carrosséis do catálogo próprio (Lote 2), na aba Filmes & Séries.
@@ -144,12 +145,12 @@ export const MinhaListaSection = () => {
   const { data: movies } = useActiveMovies();
   const { data: series } = useActiveSeries();
   const availability = useMemo(() => {
-    const m = new Map<string, boolean>();
+    const m = new Map<string, CatalogAvailability>();
     for (const mv of movies ?? []) {
-      m.set(`movie:${mv.id}`, mv.available_in_catalog ?? true);
+      m.set(`movie:${mv.id}`, catalogAvailability(mv));
     }
     for (const s of series ?? []) {
-      m.set(`series:${s.id}`, s.available_in_catalog ?? true);
+      m.set(`series:${s.id}`, catalogAvailability(s));
     }
     return m;
   }, [movies, series]);
@@ -182,7 +183,8 @@ export const MinhaListaSection = () => {
       </p>
       <div className="flex gap-3 overflow-x-auto scrollbar-none" style={{ scrollbarWidth: "none" }}>
         {items.map((i) => {
-          const available = availability.get(`${i.kind}:${i.id}`);
+          const state = availability.get(`${i.kind}:${i.id}`);
+          const unavailable = state === "fora_do_catalogo" || state === "saiu";
           return (
             <div key={`${i.kind}:${i.id}`} className="shrink-0 w-[42vw] max-w-[164px] sm:w-40 md:w-44">
               <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-surface-2 border border-border mb-2">
@@ -193,16 +195,16 @@ export const MinhaListaSection = () => {
                     <ImageOff className="w-8 h-8 text-muted-foreground/20" aria-hidden />
                   </div>
                 )}
-                {available === false && (
+                {unavailable && (
                   <span className="absolute top-2 left-2 bg-black/70 text-white/85 text-[10px] font-bold px-2 py-1 rounded-lg">
-                    Fora do catálogo
+                    {state === "saiu" ? "Saiu do catálogo" : "Fora do catálogo"}
                   </span>
                 )}
               </div>
               <h3 className="text-sm font-bold text-foreground line-clamp-2 leading-tight font-body">{i.title}</h3>
               <p className="text-[10px] text-muted-foreground font-body mt-0.5">
                 {i.status === "want" ? "Quero ver" : "Já vi"}
-                {available === false ? " · não disponível no momento" : ""}
+                {unavailable ? " · não disponível no momento" : ""}
               </p>
               <button
                 type="button"
