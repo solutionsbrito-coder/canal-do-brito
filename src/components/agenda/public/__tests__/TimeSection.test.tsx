@@ -81,4 +81,22 @@ describe("TimeSection ordering (dia esportivo)", () => {
     // 23:00 on D is earlier than 00:00 effective D+1, so Corinthians comes first.
     expect(text.indexOf("Corinthians")).toBeLessThan(text.indexOf("Portland Trail Blazers"));
   });
+
+  it("marks Agora/Próximos as the Agora-button target and headers as sticky", () => {
+    const games = [
+      game({ id: "1", home_team: "Flamengo", away_team: "Palmeiras", game_time: "20:00" }),
+      game({ id: "2", home_team: "Corinthians", away_team: "São Paulo", game_time: "23:00" }),
+    ];
+    const statusById = new Map<string, GameStatus>([
+      ["1", "live"],
+      ["2", "ended"],
+    ]);
+
+    const { container } = render(<TimeSection games={games} statusById={statusById} />);
+    const target = container.querySelector("[data-agora-target]");
+    expect(target?.getAttribute("aria-label")).toBe("Agora");
+    const headers = container.querySelectorAll("[data-section-header]");
+    expect(headers.length).toBe(2);
+    headers.forEach((h) => expect(h.className).toContain("sticky"));
+  });
 });

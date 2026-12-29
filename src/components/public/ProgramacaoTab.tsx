@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useCallback } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef, type CSSProperties } from "react";
 import { useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -33,6 +33,7 @@ import { ScheduleToolbar, type StatusFilter, type SortMode } from "@/components/
 import { HighlightsCarousel } from "@/components/agenda/public/HighlightsCarousel";
 import { SportSection } from "@/components/agenda/public/SportSection";
 import { TimeSection } from "@/components/agenda/public/TimeSection";
+import { AgoraButton } from "@/components/agenda/public/AgoraButton";
 import { EmptyDayState } from "@/components/agenda/public/EmptyDayState";
 import { AgendaSkeleton } from "@/components/agenda/public/AgendaSkeleton";
 import { Button } from "@/components/ui/button";
@@ -125,6 +126,25 @@ const ProgramacaoTab = () => {
   const [filtersOpen, setFiltersOpen] = useState(
     () => channel !== null || filter !== "all",
   );
+
+  // Altura real da barra de filtros fixa: os cabeçalhos de seção grudam
+  // logo abaixo dela (--agenda-sticky-offset = navbar 54px + barra). A
+  // altura varia com "Filtros" aberto/fechado e mobile/desktop, por isso
+  // é medida com ResizeObserver em vez de valor fixo.
+  const [filterBarHeight, setFilterBarHeight] = useState(0);
+  const filterBarRoRef = useRef<ResizeObserver | null>(null);
+  // Callback ref: a barra só monta depois do carregamento, então a
+  // observação precisa começar quando o elemento aparece.
+  const filterBarRef = useCallback((el: HTMLDivElement | null) => {
+    filterBarRoRef.current?.disconnect();
+    filterBarRoRef.current = null;
+    if (!el) return;
+    setFilterBarHeight(el.offsetHeight);
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setFilterBarHeight(el.offsetHeight));
+    ro.observe(el);
+    filterBarRoRef.current = ro;
+  }, []);
 
   // Analytics simples (sem ranking público)
   const setStatus = useCallback((v: StatusFilter) => {
@@ -469,8 +489,27 @@ const ProgramacaoTab = () => {
     return minutes < 1 ? "Atualizado agora" : `Atualizado há ${minutes} min`;
   }, [dataUpdatedAt, tick]);
 
+  // Na ordenação por esporte, o alvo do botão "Agora" é a primeira seção
+  // (na ordem exibida) com jogo ao vivo; sem ao vivo, a primeira com jogo
+  // ainda por começar. Sem nenhum dos dois, o botão não aparece.
+  const agoraSport = useMemo(() => {
+    if (!isToday || sort !== "sport") return null;
+    const withStatus = (wanted: string[]) =>
+      visibleSports.find((s) =>
+        (grouped[s] ?? []).some((g) => wanted.includes(statusById.get(g.id) ?? "")),
+      );
+    return withStatus(["live"]) ?? withStatus(["soon", "upcoming"]) ?? null;
+  }, [isToday, sort, visibleSports, grouped, statusById]);
+
   return (
-    <div className="mx-auto w-full max-w-[460px] md:max-w-[1100px] px-4 md:px-6 pt-4 pb-6 text-white">
+    <div
+      className="mx-auto w-full max-w-[460px] md:max-w-[1100px] px-4 md:px-6 pt-4 pb-6 text-white"
+      style={
+        {
+          "--agenda-sticky-offset": `${54 + filterBarHeight}px`,
+        } as CSSProperties
+      }
+    >
       {/* Título + navegação de dias */}
       <div className="mb-4">
         <div className="flex items-end justify-between gap-2">
@@ -668,7 +707,10 @@ const ProgramacaoTab = () => {
               navbar (54px) ao rolar; canais/esportes ficam atrás do
               botão "Filtros" no mobile. Fundo sólido para o conteúdo
               não vazar por trás. */}
-          <div className="sticky top-[54px] z-40 -mx-4 px-4 md:-mx-6 md:px-6 pt-2 pb-2.5 mb-4 bg-background border-b border-white/[0.06] shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
+          <div
+            ref={filterBarRef}
+            className="sticky top-[54px] z-40 -mx-4 px-4 md:-mx-6 md:px-6 pt-2 pb-2.5 bg-background border-b border-white/[0.06] shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
+          >
             <ScheduleToolbar
               search={search}
               onSearch={setSearch}
@@ -703,11 +745,20 @@ const ProgramacaoTab = () => {
             )}
           </div>
 
-          {sort === "sport"
-            ? visibleSports.map((sport) => (
-                <SportSection key={sport} sport={sport} games={grouped[sport] ?? []} />
-              ))
-            : <TimeSection games={visibleGames} statusById={isToday ? statusById : undefined} />}
+          <div className="mt-4">
+            {sort === "sport"
+              ? visibleSports.map((sport) => (
+                  <SportSection
+                    key={sport}
+                    sport={sport}
+                    games={grouped[sport] ?? []}
+                    agoraTarget={sport === agoraSport}
+                  />
+                ))
+              : <TimeSection games={visibleGames} statusById={isToday ? statusById : undefined} />}
+          </div>
+
+          <AgoraButton enabled={isToday} />
 
           {nothingMatches && (
             <div

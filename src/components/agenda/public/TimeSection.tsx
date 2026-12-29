@@ -3,6 +3,7 @@ import type { DailyGame } from "@/hooks/useDailyGames";
 import type { GameStatus } from "@/lib/gameUtils";
 import { getMinutesUntilStart, sortByEffectiveStart } from "@/lib/gameUtils";
 import { GamePremiumCard } from "./GamePremiumCard";
+import { SectionHeader } from "./SectionHeader";
 
 interface Props {
   games: DailyGame[];
@@ -59,20 +60,23 @@ export const TimeSection = ({ games, statusById }: Props) => {
   return (
     <>
       {groups.map((grp) => (
-        <section key={grp.key} className="mb-6" aria-label={grp.label}>
-          <h2
-            className="flex items-baseline gap-2 text-[20px] uppercase tracking-wide mb-2.5"
-            style={{ fontFamily: "Bebas Neue, sans-serif" }}
-          >
-            <span className="text-[22px] leading-none" aria-hidden>{grp.emoji}</span>
-            <span className={grp.key === "now" ? "text-[#ff3b3b]" : grp.key === "ended" ? "text-white/60" : "text-white"}>
-              {grp.label}
-            </span>
-            <span className="text-white/45 text-xs normal-case tracking-normal font-normal">
-              · {grp.games.length} {grp.games.length === 1 ? "jogo" : "jogos"}
-              {grp.hint ? ` · ${grp.hint}` : ""}
-            </span>
-          </h2>
+        <section
+          key={grp.key}
+          className="mb-6 scroll-mt-[calc(var(--agenda-sticky-offset,54px)+8px)]"
+          aria-label={grp.label}
+          {...(grp.key === "now" || grp.key === "next"
+            ? { "data-agora-target": grp.key }
+            : {})}
+        >
+          <SectionHeader
+            emoji={grp.emoji}
+            label={grp.label}
+            count={grp.games.length}
+            hint={grp.hint}
+            labelClassName={
+              grp.key === "now" ? "text-[#ff3b3b]" : grp.key === "ended" ? "text-white/60" : "text-white"
+            }
+          />
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
             {grp.games.map((g, i) => (
               <GamePremiumCard key={g.id} game={g} index={i} showSport showActions />
