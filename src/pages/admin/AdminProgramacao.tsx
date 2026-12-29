@@ -68,7 +68,7 @@ function suggestCategoryFromNames(names: string[]): BannerCategory | null {
 }
 
 
-const BANNER_PROMPT_MODEL = `Você é um EXTRATOR de programação esportiva. A partir da IMAGEM enviada, identifique TODOS os eventos visíveis (jogos, treinos, classificações, sprints, corridas, lutas, rodadas) e devolva SOMENTE o texto formatado abaixo — sem explicações, sem markdown, sem aspas.
+export const BANNER_PROMPT_MODEL = `Você é um EXTRATOR de programação esportiva. A partir da IMAGEM enviada, identifique TODOS os eventos visíveis (jogos, treinos, classificações, sprints, corridas, lutas, rodadas) e devolva SOMENTE o texto formatado abaixo — sem explicações, sem markdown, sem aspas.
 
 ═══════════════════════════════════════════
 FORMATO OBRIGATÓRIO — siga ao pé da letra

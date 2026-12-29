@@ -82,6 +82,43 @@ describe("findChannelMatchSuggestion", () => {
     expect(s).toBeNull();
   });
 
+  describe("prefixo de plataforma (YouTube X → marca X)", () => {
+    const withYoutube = [
+      ...mappings,
+      mk("GE TV", "globo"),
+      mk("TNT", "tnt"),
+      mk("YouTube", "youtube"),
+    ];
+
+    it("YouTube GETV sugere GE TV, não o youtube genérico", () => {
+      const s = findChannelMatchSuggestion(orphan("YouTube GETV"), withYoutube, builtins);
+      expect(s?.confidence).toBe("high");
+      expect(s?.target.displayName).toBe("GE TV");
+    });
+
+    it("YouTube ESPN Brasil sugere ESPN", () => {
+      const s = findChannelMatchSuggestion(orphan("YouTube ESPN Brasil"), withYoutube, builtins);
+      expect(s?.confidence).toBe("high");
+      expect(s?.target.displayName).toBe("ESPN");
+    });
+
+    it("YouTube TNT Sports sugere TNT", () => {
+      const s = findChannelMatchSuggestion(orphan("YouTube TNT Sports"), withYoutube, builtins);
+      expect(s?.confidence).toBe("high");
+      expect(s?.target.displayName).toBe("TNT");
+    });
+
+    it("marca desconhecida não força marca errada (só o genérico, se houver)", () => {
+      const s = findChannelMatchSuggestion(orphan("YouTube Canal Qualquer"), withYoutube, builtins);
+      expect(s === null || s.target.displayName === "YouTube").toBe(true);
+    });
+
+    it("sem cadastro da plataforma, marca desconhecida retorna null", () => {
+      const s = findChannelMatchSuggestion(orphan("YouTube Canal Qualquer"), mappings, builtins);
+      expect(s).toBeNull();
+    });
+  });
+
   it("low confidence on Levenshtein near-match", () => {
     const s = findChannelMatchSuggestion(orphan("Globoo"), mappings, builtins);
     // "globoo" starts with "globo" -> rest "o" not a recognized suffix, but length<=5 -> medium

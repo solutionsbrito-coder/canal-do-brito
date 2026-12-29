@@ -51,6 +51,23 @@ function distance(a: string, b: string, max = 3): number {
   return dp[a.length][b.length];
 }
 
+/**
+ * Prefixos de plataforma: "YouTube GETV" é o canal GE TV no YouTube, não o
+ * canal genérico "youtube". Sem tratar o prefixo, o match por substring
+ * ("contém youtube", médio) vencia a marca — que nem entrava na disputa
+ * porque nomes curtos (getv, 4 chars) ficam fora da regra de substring.
+ */
+const PLATFORM_PREFIXES = ["youtube", "twitch", "tiktok", "facebook", "instagram"];
+
+function stripPlatformPrefix(orphanNorm: string): { prefix: string; brand: string } | null {
+  for (const prefix of PLATFORM_PREFIXES) {
+    if (orphanNorm.startsWith(prefix) && orphanNorm.length > prefix.length + 2) {
+      return { prefix, brand: orphanNorm.slice(prefix.length) };
+    }
+  }
+  return null;
+}
+
 function isVariantSuffix(rest: string): boolean {
   if (!rest) return false;
   if (VARIANT_SUFFIXES.includes(rest)) return true;
@@ -93,11 +110,31 @@ export function findChannelMatchSuggestion(
     if (!best || rank[s.confidence] > rank[best.confidence]) best = s;
   };
 
+  const platform = stripPlatformPrefix(orphanNorm);
+
   for (const t of targets) {
     if (t.normalized.length < 3) continue;
 
     // Same normalized: shouldn't happen (mapping would already match), skip.
     if (t.normalized === orphanNorm) continue;
+
+    // 0) Marca após prefixo de plataforma (alta): "YouTube GETV" → GE TV,
+    // "YouTube ESPN Brasil" → ESPN, "YouTube TNT Sports" → TNT. A marca
+    // vence o match genérico da plataforma ("contém youtube", médio).
+    if (platform && t.normalized !== platform.prefix) {
+      const brand = platform.brand;
+      if (brand === t.normalized) {
+        setBest({ target: t, confidence: "high", reason: `${t.displayName} no ${platform.prefix}` });
+        continue;
+      }
+      if (brand.startsWith(t.normalized)) {
+        const rest = brand.slice(t.normalized.length);
+        if (isVariantSuffix(rest)) {
+          setBest({ target: t, confidence: "high", reason: `${t.displayName} no ${platform.prefix}` });
+          continue;
+        }
+      }
+    }
 
     // 1) Variant suffix (high)
     if (orphanNorm.startsWith(t.normalized)) {
