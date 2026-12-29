@@ -329,6 +329,10 @@ const AdminCanaisLogos = () => {
       qc.invalidateQueries({ queryKey: CHANNEL_MAPPINGS_QK, refetchType: "active" });
       qc.invalidateQueries({ queryKey: ["discovered-channels"] });
       qc.invalidateQueries({ queryKey: CHANNEL_ALIASES_QK });
+      // Fecha o diálogo ao salvar (como a mesclagem já fazia). Antes ele
+      // ficava aberto com o formulário limpo e título "Novo mapeamento",
+      // parecendo que o salvamento não tinha acontecido.
+      setOpen(false);
       setForm(EMPTY_FORM);
     },
     onError: (e: any) => {

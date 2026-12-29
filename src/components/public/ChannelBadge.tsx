@@ -156,6 +156,30 @@ function hexToRgb(hex: string): string | null {
   return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
 }
 
+/**
+ * Cor de texto legível a partir da cor da marca. O badge vive sobre fundo
+ * escuro; cores primárias muito escuras (Stock Car #000000, Surf Brasil
+ * #001695) sumiam no chip mesmo com "fundo claro" na logo. Clareia em
+ * direção ao branco proporcionalmente ao quão escura a cor é — cores já
+ * claras voltam intactas. Não altera a cor gravada no cadastro.
+ */
+export function readableBrandTextColor(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const channels = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const linear = channels.map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  const TARGET = 0.35;
+  if (luminance >= TARGET) return hex;
+  const t = Math.min(0.75, (TARGET - luminance) / TARGET);
+  const mixed = channels.map((c) => Math.round(c + (255 - c) * t));
+  return `#${mixed.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
 function matchChannel(name: string, overrideLogoKey?: LogoKey, overrideShort?: string | null): ChannelConfig {
   const key = normalizeChannelName(name);
   const base: ChannelConfig = resolveWithYoutube(key) ?? FALLBACK;
@@ -313,7 +337,7 @@ export const ChannelBadge = React.forwardRef<HTMLSpanElement, ChannelBadgeProps>
     const brandStyle = rgb
       ? {
           borderColor: `rgba(${rgb}, 0.55)`,
-          color: override!.primary_color!,
+          color: readableBrandTextColor(override!.primary_color!),
           backgroundImage: `linear-gradient(90deg, rgba(${rgb}, 0.22), rgba(${rgb}, 0.10))`,
           boxShadow: `0 0 12px rgba(${rgb}, 0.22)`,
         }
@@ -387,7 +411,7 @@ export const ChannelBadgeStatic = ({
   const brandStyle = rgb
     ? {
         borderColor: `rgba(${rgb}, 0.55)`,
-        color: primaryColor!,
+        color: readableBrandTextColor(primaryColor!),
         backgroundImage: `linear-gradient(90deg, rgba(${rgb}, 0.22), rgba(${rgb}, 0.10))`,
         boxShadow: `0 0 12px rgba(${rgb}, 0.22)`,
       }
