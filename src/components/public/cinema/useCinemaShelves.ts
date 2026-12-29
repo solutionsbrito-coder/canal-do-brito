@@ -49,6 +49,9 @@ interface UseCinemaShelvesResult {
   /** True only while the hero data source (releases) is loading — prateleiras podem chegar depois. */
   isHeroLoading: boolean;
   isError: boolean;
+  /** Rebusca as três fontes (retry do estado de erro, Lote B). */
+  refetch: () => void;
+  isFetching: boolean;
   heroItems: CinemaItem[];
   shelves: CinemaShelf[];
   /** Combined list (deduped by tmdb_id when possible) for trailer prefetch. */
@@ -175,11 +178,17 @@ export const useCinemaShelves = (): UseCinemaShelvesResult => {
       isLoading: releasesQ.isLoading || moviesQ.isLoading || seriesQ.isLoading,
       isHeroLoading: releasesQ.isLoading,
       isError: releasesQ.isError || moviesQ.isError || seriesQ.isError,
+      refetch: () => {
+        void releasesQ.refetch();
+        void moviesQ.refetch();
+        void seriesQ.refetch();
+      },
+      isFetching: releasesQ.isFetching || moviesQ.isFetching || seriesQ.isFetching,
       heroItems,
       shelves,
       trailerLookup,
       releases,
       allItems,
     };
-  }, [releases, movies, series, releasesQ.isLoading, moviesQ.isLoading, seriesQ.isLoading, releasesQ.isError, moviesQ.isError, seriesQ.isError]);
+  }, [releases, movies, series, releasesQ.isLoading, moviesQ.isLoading, seriesQ.isLoading, releasesQ.isError, moviesQ.isError, seriesQ.isError, releasesQ.isFetching, moviesQ.isFetching, seriesQ.isFetching]);
 };

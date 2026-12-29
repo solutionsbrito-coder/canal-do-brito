@@ -4,7 +4,8 @@ import { useTrailerKey } from "@/hooks/useTrailerKey";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useUpsertProgress } from "@/hooks/useWatchProgress";
 import { lockBodyScroll, unlockBodyScroll } from "@/lib/bodyScrollLock";
-import { X, Play, Loader2, ExternalLink } from "lucide-react";
+import { X, Play, Loader2, ExternalLink, Tv } from "lucide-react";
+import { track } from "@/lib/analytics";
 import { ShareCardButton } from "@/components/public/ShareCardButton";
 import { renderTitleSharePng } from "@/lib/shareCard";
 import { motion, AnimatePresence, useMotionValue, useTransform, useDragControls, type PanInfo } from "framer-motion";
@@ -251,6 +252,17 @@ export const ContentDetailSheet = forwardRef<HTMLDivElement, ContentDetailSheetP
                     </div>
                   </div>
                 )}
+
+                {/* CTA (Lote B): detalhe não é beco — assinar é o
+                    fluxo existente; TMDB vira link secundário. */}
+                <a
+                  href="/assinar"
+                  onClick={() => track("assinar_cta_click", { placement: "filme-detalhe", title: item.title })}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#00ff87] px-5 text-sm font-black uppercase tracking-wide text-[#07080a] transition active:scale-95 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                >
+                  <Tv className="h-4 w-4" aria-hidden />
+                  Assinar e assistir
+                </a>
 
                 {!loadingTrailer && !trailerKey && item.tmdb_id && (
                   <a

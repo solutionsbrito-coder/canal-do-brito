@@ -4,6 +4,8 @@ import { ArrowLeft, Tv, Film, Trophy, Star, Smartphone, Monitor, Tablet, Laptop,
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useSettings } from "@/hooks/useSettings";
 import { parseAssinarChannels, type AssinarChannelTile } from "@/lib/assinarChannels";
+import { track } from "@/lib/analytics";
+import { ROUTE_META, useRouteMeta } from "@/lib/routeMeta";
 import logo from "@/assets/canal_do_brito_logo.png";
 
 // Logos oficiais (SVG glyphs do simple-icons + wordmarks gerados com fundo da marca)
@@ -178,6 +180,13 @@ const Assinar = () => {
     [],
   );
 
+  // Preview da rota + medição de clique nos CTAs (Lote B). Só
+  // medição: a oferta (preço, promessas, textos) não muda aqui —
+  // depende de decisões do dono (auditoria §5.1).
+  useRouteMeta(ROUTE_META.assinar);
+  const trackCta = (placement: string) =>
+    track("assinar_cta_click", { placement });
+
   return (
     <div className="relative flex min-h-screen flex-col bg-background overflow-x-hidden">
       {/* Ambient blobs */}
@@ -320,6 +329,7 @@ const Assinar = () => {
             </span>
             <a
               href={ctaUrl}
+              onClick={() => trackCta("pricing")}
               target="_blank"
               rel="noopener noreferrer"
               className="mt-4 w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground font-bold text-sm px-6 py-3.5 rounded-full hover:brightness-110 transition-all shadow-lg shadow-primary/25 min-h-[48px]"
@@ -482,6 +492,7 @@ const Assinar = () => {
       >
         <a
           href={ctaUrl}
+          onClick={() => trackCta("sticky")}
           target="_blank"
           rel="noopener noreferrer"
           className="max-w-lg mx-auto w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground font-bold text-sm px-6 py-3 rounded-full hover:brightness-110 transition-all shadow-lg shadow-primary/25 min-h-[48px]"

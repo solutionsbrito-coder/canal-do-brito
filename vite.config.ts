@@ -42,8 +42,10 @@ function sitemapPlugin(): Plugin {
         { path: "/", priority: "1.0", changefreq: "hourly" },
         { path: "/programacao", priority: "0.9", changefreq: "hourly" },
         { path: "/filmes-e-series", priority: "0.8", changefreq: "daily" },
+        { path: "/meus-jogos", priority: "0.5", changefreq: "daily" },
         { path: "/assinar", priority: "0.6", changefreq: "monthly" },
-        { path: "/login", priority: "0.3", changefreq: "monthly" },
+        // /login, /admin e as agendas antigas (/agenda,
+        // /agenda-esportiva) ficam fora do sitemap de propósito.
       ];
 
       const urls = staticRoutes

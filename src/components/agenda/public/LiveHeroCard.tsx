@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Tv } from "lucide-react";
+import { scrollToGame } from "@/lib/scrollToGame";
 import type { DailyGame } from "@/hooks/useDailyGames";
 import { ChannelBadge } from "@/components/public/ChannelBadge";
 import { sportEmojiFor, sportLabelFor, type SportType, getElapsedMinutes, formatScore } from "@/lib/gameUtils";
@@ -201,6 +202,17 @@ export const LiveHeroCard = ({ games }: Props) => {
                 <ChannelBadge key={`${game.id}-ch-${idx}`} name={ch} size="sm" />
               ))}
             </div>
+
+            {/* CTA (Lote B): hero não é beco — leva ao card do jogo */}
+            <button
+              type="button"
+              onClick={() => scrollToGame(game.id)}
+              className="mt-3.5 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#ff3b3b] px-4 text-[13px] font-black uppercase tracking-wide text-white transition active:scale-95 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              aria-label={`Ver onde assistir ${game.home_team}${game.away_team ? ` contra ${game.away_team}` : ""}`}
+            >
+              <Tv className="w-4 h-4" aria-hidden />
+              Ver onde assistir
+            </button>
 
             {/* Accent bar */}
             <div

@@ -10,6 +10,7 @@ import { GlobalNotificationToggle } from "@/components/public/GlobalNotification
 import { SegmentPushToggle } from "@/components/public/SegmentPushToggle";
 import { offsetDateStr } from "@/lib/whatsappText";
 import { Button } from "@/components/ui/button";
+import { ErrorRetry } from "@/components/public/ErrorRetry";
 
 /**
  * Aba "Meus jogos" — só o que o visitante segue, sem login.
@@ -158,6 +159,17 @@ const MeusJogosTab = () => {
 
       {gamesQuery.isLoading && <p className="text-white/70 text-sm mt-6">Carregando seus jogos…</p>}
 
+      {gamesQuery.isError && !gamesQuery.isLoading && (
+        <div className="mt-6">
+          <ErrorRetry
+            title="Não foi possível carregar seus jogos"
+            message="A conexão está lenta ou caiu. O que você segue continua salvo neste aparelho — tente de novo."
+            onRetry={() => void gamesQuery.refetch()}
+            retrying={gamesQuery.isFetching}
+          />
+        </div>
+      )}
+
       {!gamesQuery.isLoading && !following && (
         <div className="text-center py-10 px-4 rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.02] mt-6" role="status">
           <p className="text-white/85 text-[15px] font-semibold">Você ainda não segue nada.</p>
@@ -168,7 +180,7 @@ const MeusJogosTab = () => {
         </div>
       )}
 
-      {!gamesQuery.isLoading && following && myGames.length === 0 && (
+      {!gamesQuery.isLoading && !gamesQuery.isError && following && myGames.length === 0 && (
         <div className="text-center py-10 px-4 rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.02] mt-6" role="status">
           <CalendarDays className="w-8 h-8 mx-auto mb-3 text-white/65" aria-hidden />
           <p className="text-white/85 text-[15px] font-semibold">Nenhum jogo do que você segue hoje ou amanhã.</p>

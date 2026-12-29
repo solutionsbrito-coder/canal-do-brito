@@ -8,6 +8,7 @@ import { BottomNav } from "@/components/public/BottomNav";
 import { InstallPrompt } from "@/components/public/InstallPrompt";
 import { SectionHeaderSkeleton, GameCardSkeleton, NewsBannerSkeleton } from "@/components/public/ContentSkeletons";
 import { captureLandingAttribution, getStoredAttribution, track } from "@/lib/analytics";
+import { metaForTab, useRouteMeta } from "@/lib/routeMeta";
 
 const ProgramacaoTab = lazy(() => import("@/components/public/ProgramacaoTab"));
 const LazyNovidadesPage = lazy(() => import("@/components/public/NovidadesPage").then(m => ({ default: m.NovidadesPage })));
@@ -36,6 +37,8 @@ const Index = () => {
   const mainRef = useRef<HTMLElement>(null);
   const [activeTab, setActiveTab] = useState<TabId>("schedule");
   const { pullDistance, isRefreshing } = usePullToRefresh(mainRef);
+  // Preview por rota (Lote B): título/OG acompanham a aba aberta.
+  useRouteMeta(metaForTab(TAB_SLUGS[activeTab]));
 
   const handleTabChange = useCallback((tabId: string) => {
     // Backwards-compat: legacy ids → schedule (default) ou novidades
