@@ -2,7 +2,15 @@ import { useState, useEffect, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAllDailyGames, useUpdateDailyGame, useDeleteDailyGame, useInsertDailyGames, useDeleteDailyGamesByDate, normalizeChannelsList } from "@/hooks/useDailyGames";
 import { formatCountdown } from "@/lib/dateUtils";
-import { detectSportType, SPORT_EMOJI, SPORT_LABEL, getLocalDateString, isDawnGame, getEffectiveGameDate, isNonAdversarial, type SportType } from "@/lib/gameUtils";
+import { detectSportType, SPORT_EMOJI, SPORT_LABEL, getLocalDateString, isDawnGame, getEffectiveGameDate, isNonAdversarial, sortByEffectiveStart, type SportType } from "@/lib/gameUtils";
+import { useChannelMappings, type ChannelMapping } from "@/hooks/useChannelMappings";
+import { ChannelAutocompleteInput } from "@/components/admin/ChannelAutocompleteInput";
+import {
+  buildBulkActiveUpdates,
+  buildBulkChannelUpdates,
+  runBulkUpdates,
+  type BulkChannelMode,
+} from "@/components/admin/adminGamesBulk";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { gameKey } from "@/lib/dedup";
@@ -88,9 +96,12 @@ export interface DailyGamesManagerProps {
    * this list share one date. Uncontrolled (own state) when omitted. */
   selectedDate?: string;
   onSelectedDateChange?: (date: string) => void;
+  /** Busca de jogos, controlada pela URL (?q=) em AdminProgramacao. */
+  search?: string;
+  onSearchChange?: (search: string) => void;
 }
 
-export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDateChange }: DailyGamesManagerProps = {}) => {
+export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDateChange, search: controlledSearch, onSearchChange }: DailyGamesManagerProps = {}) => {
   const today = getLocalDateString();
   const [internalDate, setInternalDate] = useState(today);
   const selectedDate = controlledDate ?? internalDate;
@@ -105,10 +116,20 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
   const [showAddForm, setShowAddForm] = useState(false);
   const [sportFilter, setSportFilter] = useState<string | null>(null);
   const [showSuspect, setShowSuspect] = useState(false);
-  const [search, setSearch] = useState("");
+  const [internalSearch, setInternalSearch] = useState("");
+  const search = controlledSearch ?? internalSearch;
+  const setSearch = onSearchChange ?? setInternalSearch;
+  const { data: channelMappings } = useChannelMappings();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkSport, setBulkSport] = useState<SportType>("football");
   const [pendingConfirm, setPendingConfirm] = useState<{ kind: "archive-day" | "clear-day" | "delete-game" | "remove-duplicates"; payload: any } | null>(null);
+
+  // Seleção NÃO vaza entre dias: trocar a data limpa selecionados (e a
+  // edição aberta), senão ação em massa atingia jogo de outro dia.
+  useEffect(() => {
+    setSelectedIds(new Set());
+    setEditingId(null);
+  }, [selectedDate]);
 
   // Live countdown tick
   const [, setTick] = useState(0);
@@ -157,7 +178,10 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
           .includes(q)
       );
     }
-    return list;
+    // Ordem efetiva (dia esportivo), igual ao público: o jogo das 00:00
+    // é o fim do dia e vai por último — a query ordena por game_time
+    // puro, o que o punha primeiro.
+    return sortByEffectiveStart(list);
   }, [games, sportFilter, showSuspect, suggestionMap, search]);
 
   const hasFilters = !!sportFilter || showSuspect || !!search.trim();
@@ -245,6 +269,81 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
   };
 
   const clearSelection = () => setSelectedIds(new Set());
+
+  const [bulkChannel, setBulkChannel] = useState("");
+  const [bulkChannelMode, setBulkChannelMode] = useState<BulkChannelMode>("add");
+  const [pendingBulk, setPendingBulk] = useState<
+    | { kind: "channel"; ids: string[]; channels: string[]; mode: BulkChannelMode; changing: number }
+    | { kind: "active"; ids: string[]; active: boolean; changing: number }
+    | null
+  >(null);
+  const [applyingBulk, setApplyingBulk] = useState(false);
+
+  const selectedGames = () => (games ?? []).filter((g) => selectedIds.has(g.id));
+
+  /** Canal/ativar em massa: confirmação com contagem antes de escrever. */
+  const requestBulkChannel = () => {
+    const channels = normalizeChannelsList(bulkChannel);
+    if (selectedIds.size === 0) return;
+    if (channels.length === 0) {
+      toast.error("Informe ao menos um canal para aplicar em massa");
+      return;
+    }
+    const changing = buildBulkChannelUpdates(selectedGames(), channels, bulkChannelMode).length;
+    setPendingBulk({ kind: "channel", ids: Array.from(selectedIds), channels, mode: bulkChannelMode, changing });
+  };
+
+  const requestBulkActive = (active: boolean) => {
+    if (selectedIds.size === 0) return;
+    const changing = buildBulkActiveUpdates(selectedGames(), active).length;
+    setPendingBulk({ kind: "active", ids: Array.from(selectedIds), active, changing });
+  };
+
+  const confirmBulk = async () => {
+    if (!pendingBulk) return;
+    const byId = new Map((games ?? []).map((g) => [g.id, g]));
+    const targets = pendingBulk.ids.map((id) => byId.get(id)).filter(Boolean) as NonNullable<
+      ReturnType<typeof byId.get>
+    >[];
+    const updates =
+      pendingBulk.kind === "channel"
+        ? buildBulkChannelUpdates(targets, pendingBulk.channels, pendingBulk.mode)
+        : buildBulkActiveUpdates(targets, pendingBulk.active);
+    if (updates.length === 0) {
+      toast.info("Nada a mudar: os selecionados já estão assim");
+      setPendingBulk(null);
+      return;
+    }
+    setApplyingBulk(true);
+    try {
+      // Mutação existente, jogo a jogo; falha parcial é reportada e os
+      // que falharam CONTINUAM selecionados para tentar de novo.
+      const { okIds, failed } = await runBulkUpdates(updates, (u) =>
+        updateGame.mutateAsync({ id: u.id, ...u.updates } as any),
+      );
+      const label =
+        pendingBulk.kind === "channel"
+          ? pendingBulk.mode === "add"
+            ? "canal adicionado"
+            : "canais substituídos"
+          : pendingBulk.active
+            ? "ativado(s)"
+            : "desativado(s)";
+      if (failed.length === 0) {
+        toast.success(`${okIds.length} jogo(s): ${label}`);
+        clearSelection();
+        setBulkChannel("");
+      } else {
+        toast.warning(
+          `${okIds.length} ok, ${failed.length} com erro (${failed[0].message}). Os que falharam seguem selecionados.`,
+        );
+        setSelectedIds(new Set(failed.map((f) => f.id)));
+      }
+      setPendingBulk(null);
+    } finally {
+      setApplyingBulk(false);
+    }
+  };
 
   const [pendingBulkSport, setPendingBulkSport] = useState<{ ids: string[]; sport: SportType } | null>(null);
   const [applyingBulkSport, setApplyingBulkSport] = useState(false);
@@ -618,26 +717,67 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
 
       {/* Bulk action bar */}
       {selectedIds.size > 0 && (
-        <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-primary/20 bg-primary/10 px-4 py-3 backdrop-blur-md sm:px-6">
-          <span className="text-xs font-bold text-primary">{selectedIds.size} selecionado(s)</span>
-          <Select value={bulkSport} onValueChange={(v) => setBulkSport(v as SportType)}>
-            <SelectTrigger aria-label="Esporte para aplicar em massa" className="h-11 min-w-0 flex-1 text-xs sm:w-44 sm:flex-none">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="z-[100] bg-popover">
-              {SPORT_OPTIONS.map((s) => (
-                <SelectItem key={s} value={s} className="text-xs">
-                  {SPORT_EMOJI[s]} {SPORT_LABEL[s]}
-                </SelectItem>
+        <div className="sticky top-0 z-20 space-y-2 border-b border-primary/20 bg-primary/10 px-4 py-3 backdrop-blur-md sm:px-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-primary">{selectedIds.size} selecionado(s)</span>
+            <Select value={bulkSport} onValueChange={(v) => setBulkSport(v as SportType)}>
+              <SelectTrigger aria-label="Esporte para aplicar em massa" className="h-11 min-w-0 flex-1 text-xs sm:w-44 sm:flex-none">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="z-[100] bg-popover">
+                {SPORT_OPTIONS.map((s) => (
+                  <SelectItem key={s} value={s} className="text-xs">
+                    {SPORT_EMOJI[s]} {SPORT_LABEL[s]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button size="sm" onClick={handleBulkSport} className="min-h-11 bg-primary text-xs text-primary-foreground">
+              Aplicar esporte
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => requestBulkActive(true)} className="min-h-11 text-xs text-emerald-400 hover:bg-emerald-500/10">
+              Ativar
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => requestBulkActive(false)} className="min-h-11 text-xs text-amber-400 hover:bg-amber-500/10">
+              Desativar
+            </Button>
+            <Button size="sm" variant="ghost" onClick={clearSelection} className="min-h-11 text-xs">
+              Limpar seleção
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1 sm:max-w-sm">
+              <ChannelAutocompleteInput
+                value={bulkChannel}
+                onChange={setBulkChannel}
+                mappings={channelMappings}
+                placeholder="Canal(is) p/ os selecionados — ex.: SporTV"
+                ariaLabel="Canal para aplicar em massa"
+                maxLength={300}
+              />
+            </div>
+            <div className="inline-flex overflow-hidden rounded-lg border border-white/[0.12]" role="group" aria-label="Modo do canal em massa">
+              {([
+                { key: "add" as const, label: "Adicionar" },
+                { key: "replace" as const, label: "Substituir" },
+              ]).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  aria-pressed={bulkChannelMode === opt.key}
+                  onClick={() => setBulkChannelMode(opt.key)}
+                  className={`min-h-11 px-3 text-[11px] font-semibold ${
+                    bulkChannelMode === opt.key ? "bg-primary/25 text-primary" : "text-muted-foreground hover:bg-white/[0.04]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
               ))}
-            </SelectContent>
-          </Select>
-          <Button size="sm" onClick={handleBulkSport} className="min-h-11 bg-primary text-xs text-primary-foreground">
-            Aplicar esporte
-          </Button>
-          <Button size="sm" variant="ghost" onClick={clearSelection} className="min-h-11 text-xs">
-            Limpar seleção
-          </Button>
+            </div>
+            <Button size="sm" onClick={requestBulkChannel} className="min-h-11 bg-primary text-xs text-primary-foreground">
+              Aplicar canal
+            </Button>
+          </div>
         </div>
       )}
 
@@ -672,6 +812,7 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
         {showAddForm && (
           <AddGameForm
             date={selectedDate}
+            channelMappings={channelMappings}
             onClose={() => setShowAddForm(false)}
             insertGames={insertGames}
             existingGames={games ?? []}
@@ -728,6 +869,7 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
                   {isEditing ? (
                     <InlineEditForm
                       game={game}
+                      channelMappings={channelMappings}
                       suggestedSport={suggested}
                       existingGames={games ?? []}
                       onSave={(updates) => {
@@ -800,8 +942,13 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
                             </div>
                           )}
                         </div>
-                        <span className="shrink-0 font-display text-base leading-none tabular-nums text-foreground/80">
+                        <span className="shrink-0 text-right font-display text-base leading-none tabular-nums text-foreground/80">
                           {game.game_time?.slice(0, 5)}
+                          {isDawnGame(game.game_time) && (
+                            <span className="mt-1 block font-sans text-[10px] font-semibold text-amber-300">
+                              🌙 fim do dia
+                            </span>
+                          )}
                         </span>
                       </div>
 
@@ -933,6 +1080,51 @@ export const DailyGamesManager = ({ selectedDate: controlledDate, onSelectedDate
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Canal/ativar em massa: confirmação com contagem — cancelar não muda nada */}
+      <AlertDialog open={!!pendingBulk} onOpenChange={(o) => { if (!o && !applyingBulk) setPendingBulk(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingBulk?.kind === "channel"
+                ? pendingBulk.mode === "add"
+                  ? "Adicionar canal em massa?"
+                  : "Substituir canais em massa?"
+                : pendingBulk?.active
+                  ? "Ativar jogos em massa?"
+                  : "Desativar jogos em massa?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingBulk?.kind === "channel" ? (
+                <>
+                  Isso {pendingBulk.mode === "add" ? "adiciona" : "substitui os canais por"}{" "}
+                  <strong>{pendingBulk.channels.join(", ")}</strong> em{" "}
+                  <strong>{pendingBulk.changing} de {pendingBulk.ids.length} jogo(s) selecionado(s)</strong>
+                  {pendingBulk.mode === "replace" ? " — os canais atuais deles são apagados" : " (sem duplicar quem já tem)"}.
+                  Cancelar não muda nada.
+                </>
+              ) : (
+                <>
+                  Isso {pendingBulk?.active ? "ativa" : "desativa"}{" "}
+                  <strong>{pendingBulk?.changing ?? 0} de {pendingBulk?.ids.length ?? 0} jogo(s) selecionado(s)</strong>.
+                  Cancelar não muda nada.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={applyingBulk} className="min-h-11">Cancelar — não mudar nada</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); confirmBulk(); }}
+              disabled={applyingBulk}
+              className="min-h-11 bg-amber-600 hover:bg-amber-700"
+            >
+              {applyingBulk ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+              Aplicar em {pendingBulk?.changing ?? 0} jogo(s)
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Re-classificar: confirmação com prévia — cancelar não muda nada */}
       <AlertDialog open={!!pendingReclassify} onOpenChange={(o) => { if (!o && !applyingReclassify) setPendingReclassify(null); }}>
         <AlertDialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
@@ -1052,9 +1244,12 @@ export const InlineEditForm = ({
   onSave,
   onCancel,
   existingGames,
+  channelMappings,
 }: {
   game: any;
   suggestedSport?: SportType;
+  /** Canais cadastrados + aliases p/ autocomplete (texto livre continua). */
+  channelMappings?: Map<string, ChannelMapping> | null;
   onSave: (u: any) => void;
   onCancel: () => void;
   /** Jogos do dia (o próprio é excluído pela checagem via excludeId). */
@@ -1223,7 +1418,14 @@ export const InlineEditForm = ({
       )}
 
       <Field label="Canais (separados por vírgula)">
-        <Input value={channels} onChange={(e) => setChannels(e.target.value)} maxLength={300} placeholder="Globo, SporTV" className="h-11 text-sm" />
+        <ChannelAutocompleteInput
+          value={channels}
+          onChange={setChannels}
+          mappings={channelMappings}
+          maxLength={300}
+          placeholder="Globo, SporTV"
+          ariaLabel="Canais do jogo"
+        />
       </Field>
 
       <Field label="Esporte">
@@ -1340,11 +1542,13 @@ const AddGameForm = ({
   onClose,
   insertGames,
   existingGames,
+  channelMappings,
 }: {
   date: string;
   onClose: () => void;
   insertGames: any;
   existingGames: any[];
+  channelMappings?: Map<string, ChannelMapping> | null;
 }) => {
   const [home, setHome] = useState("");
   const [away, setAway] = useState("");
@@ -1436,7 +1640,14 @@ const AddGameForm = ({
         <Input value={comp} onChange={(e) => setComp(e.target.value)} placeholder="Competição" className="h-8 text-xs" />
         <Input value={time} onChange={(e) => setTime(e.target.value)} placeholder="HH:MM" className="h-8 text-xs" />
       </div>
-      <Input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="Canais (vírgula)" className="h-8 text-xs" />
+      <ChannelAutocompleteInput
+        value={channels}
+        onChange={setChannels}
+        mappings={channelMappings}
+        placeholder="Canais (vírgula)"
+        ariaLabel="Canais do novo jogo"
+        maxLength={300}
+      />
       <Select value={sportMode} onValueChange={(v) => setSportMode(v as any)}>
         <SelectTrigger className="h-8 text-xs">
           <SelectValue />

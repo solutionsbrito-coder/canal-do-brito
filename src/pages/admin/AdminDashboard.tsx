@@ -31,14 +31,22 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
-  Calendar, Image, Film, Clapperboard, Sparkles, Trophy,
+  Calendar, Image, Film, Clapperboard, Sparkles,
   FileText, AlertCircle, RefreshCw, MessageCircle, Settings,
+  CheckCircle2, AlertTriangle, XCircle, Info, HelpCircle,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { UpcomingActivations } from "@/components/admin/UpcomingActivations";
-import { ContentHealthBar } from "@/components/admin/ContentHealthBar";
 import { RecentActivity } from "@/components/admin/RecentActivity";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { useChannelMappings } from "@/hooks/useChannelMappings";
+import { resolveChannels, mappingHasLogo } from "@/lib/channelResolver";
+import { builtinLogoKey } from "@/components/public/ChannelBadge";
+import { isChannelFragment } from "@/components/public/channelLogos";
+import { getGameStatus } from "@/lib/gameUtils";
+import { buildHojeStrip, countOverdueScheduled, type HojeStatus } from "./dashboardHoje";
 import { ContentCharts } from "@/components/admin/ContentCharts";
 import { ContentHealthChecklist } from "@/components/admin/ContentHealthChecklist";
 import { SportStatsFilter } from "@/components/admin/SportStatsFilter";
@@ -66,7 +74,6 @@ const statCards = [
   { key: "filmes", icon: Film, label: "Filmes", color: "text-blue-400", bg: "from-blue-500/[0.08] to-blue-500/[0.02]", border: "border-blue-500/[0.15]", barColor: "bg-blue-500", route: "/admin/filmes" },
   { key: "series", icon: Clapperboard, label: "Séries", color: "text-purple-400", bg: "from-purple-500/[0.08] to-purple-500/[0.02]", border: "border-purple-500/[0.15]", barColor: "bg-purple-500", route: "/admin/series" },
   { key: "novidades", icon: Sparkles, label: "Novidades", color: "text-amber-400", bg: "from-amber-500/[0.08] to-amber-500/[0.02]", border: "border-amber-500/[0.15]", barColor: "bg-amber-500", route: "/admin/novidades" },
-  { key: "jogos", icon: Trophy, label: "Jogos Hoje", color: "text-red-400", bg: "from-red-500/[0.08] to-red-500/[0.02]", border: "border-red-500/[0.15]", barColor: "bg-red-500", route: "/admin/programacao" },
 ];
 
 const quickActions = [
@@ -84,6 +91,14 @@ const getGreeting = () => {
   if (h < 12) return "Bom dia";
   if (h < 18) return "Boa tarde";
   return "Boa noite";
+};
+
+const HOJE_ICON: Record<HojeStatus, typeof CheckCircle2> = {
+  ok: CheckCircle2, warn: AlertTriangle, error: XCircle, info: Info, unknown: HelpCircle,
+};
+const HOJE_TONE: Record<HojeStatus, string> = {
+  ok: "text-emerald-400", warn: "text-amber-400", error: "text-rose-400",
+  info: "text-muted-foreground", unknown: "text-muted-foreground/60",
 };
 
 const AdminDashboard = () => {
@@ -121,22 +136,16 @@ const AdminDashboard = () => {
   const scheduledNews = news?.filter(isScheduled).length || 0;
   const totalGames = todayGames?.length || 0;
   const activeGames = todayGames?.filter((g) => g.active).length || 0;
-  const scheduledGames = todayGames?.filter((g) => !g.active && g.publish_at && new Date(g.publish_at) > now).length || 0;
 
   const bCount = useCountUp(totalBanners);
   const mCount = useCountUp(totalMovies);
   const sCount = useCountUp(totalSeries);
   const nCount = useCountUp(totalNews);
-  const gCount = useCountUp(totalGames);
-
-  const counts: Record<string, number> = { banners: bCount, filmes: mCount, series: sCount, novidades: nCount, jogos: gCount };
-  const actives: Record<string, number> = { banners: activeBanners, filmes: activeMovies, series: activeSeries, novidades: activeNews, jogos: activeGames };
+  const counts: Record<string, number> = { banners: bCount, filmes: mCount, series: sCount, novidades: nCount };
+  const actives: Record<string, number> = { banners: activeBanners, filmes: activeMovies, series: activeSeries, novidades: activeNews };
   const totals: Record<string, number> = { banners: totalBanners, filmes: totalMovies, series: totalSeries, novidades: totalNews, jogos: totalGames };
-  const scheduledMap: Record<string, number> = { banners: scheduledBanners, filmes: scheduledMovies, series: scheduledSeriesCount, novidades: scheduledNews, jogos: scheduledGames };
+  const scheduledMap: Record<string, number> = { banners: scheduledBanners, filmes: scheduledMovies, series: scheduledSeriesCount, novidades: scheduledNews };
   const todayFormatted = format(new Date(), "EEEE, dd 'de' MMMM", { locale: ptBR });
-
-  const totalAllContent = totalBanners + totalMovies + totalSeries + totalNews;
-  const totalActiveContent = activeBanners + activeMovies + activeSeries + activeNews;
 
   const lastUpdated = useMemo(() => {
     const timestamps = [updatedBanners, updatedMovies, updatedSeries, updatedNews, updatedGames].filter(Boolean);
@@ -144,10 +153,51 @@ const AdminDashboard = () => {
     return Math.max(...timestamps);
   }, [updatedBanners, updatedMovies, updatedSeries, updatedNews, updatedGames]);
 
-  const freshness = [
-    ["Banners", updatedBanners], ["Filmes", updatedMovies], ["Séries", updatedSeries],
-    ["Novidades", updatedNews], ["Programação", updatedGames],
-  ] as const;
+  // --- Faixa "Hoje" (item 10): agenda publicada? ao vivo? vencido? sem logo?
+  // Vencidos: mesma fonte do painel UpcomingActivations (Lote A), leitura
+  // mínima só de publish_at para o contador da faixa; o painel abaixo
+  // continua a ser o detalhe item a item.
+  const { data: overduePublishAts } = useQuery({
+    queryKey: ["scheduled_items", "hoje-count"],
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    queryFn: async () => {
+      const [b, g, n] = await Promise.all([
+        supabase.from("banners").select("publish_at").eq("active", false).not("publish_at", "is", null),
+        supabase.from("daily_games").select("publish_at").eq("active", false).not("publish_at", "is", null),
+        supabase.from("news_releases").select("publish_at").eq("active", false).not("publish_at", "is", null),
+      ]);
+      const firstError = b.error ?? g.error ?? n.error;
+      if (firstError) throw firstError;
+      return [...(b.data ?? []), ...(g.data ?? []), ...(n.data ?? [])].map((r) => r.publish_at);
+    },
+  });
+  const { data: channelMappings } = useChannelMappings();
+  const hoje = useMemo(() => {
+    const liveCount = todayGames
+      ? todayGames.filter((g) => {
+          if (!g.active || g.archived || !g.date || !g.game_time) return false;
+          try { return getGameStatus(g) === "live"; } catch { return false; }
+        }).length
+      : null;
+    let channelsWithoutLogo: number | null = null;
+    if (todayGames && channelMappings) {
+      const todayChannels = todayGames
+        .filter((g) => g.active && !g.archived)
+        .flatMap((g) => (g.channels ?? []).filter((c) => c && !isChannelFragment(c)));
+      channelsWithoutLogo = resolveChannels(todayChannels, channelMappings).filter(
+        (r) => r.mapping && !mappingHasLogo(r.mapping) && !builtinLogoKey(r.name),
+      ).length;
+    }
+    return buildHojeStrip({
+      todayGames,
+      liveCount,
+      overdue: overduePublishAts ? countOverdueScheduled(overduePublishAts, Date.now()) : null,
+      channelsWithoutLogo,
+      now: Date.now(),
+    });
+  }, [todayGames, channelMappings, overduePublishAts]);
 
   return (
     <div className="space-y-6">
@@ -181,24 +231,38 @@ const AdminDashboard = () => {
         </div>
       </div>
 
-      {/* Content Health Bar */}
-      <ContentHealthBar totalActive={totalActiveContent} totalAll={totalAllContent} isLoading={isLoading} />
-
-      <section className="glass-panel rounded-xl border border-white/[0.08] p-4" aria-labelledby="data-diagnostics-title">
+      {/* Faixa "Hoje": tudo OK hoje? (consolida cartão Jogos Hoje, barra
+          de saúde e grelha de frescura, removidos por duplicarem estes
+          números; detalhe continua no checklist e no painel de vencidos) */}
+      <section className="glass-panel rounded-xl border border-white/[0.08] p-4" aria-labelledby="hoje-title">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="data-diagnostics-title" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Atualização dos dados</h2>
-          <span className={`text-[10px] font-semibold ${hasError ? "text-rose-400" : isFetching ? "text-amber-400" : "text-emerald-400"}`}>
-            {hasError ? "Requer atenção" : isFetching ? "Atualizando" : "Normal"}
+          <h2 id="hoje-title" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Hoje — tudo OK?</h2>
+          <span className={`text-[10px] font-semibold ${hoje.tudoOk ? "text-emerald-400" : "text-amber-400"}`}>
+            {hoje.tudoOk ? "Tudo OK" : "Requer atenção"}
           </span>
         </div>
-        <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
-          {freshness.map(([label, timestamp]) => (
-            <li key={label} className="rounded-lg bg-white/[0.03] p-2">
-              <p className="text-[10px] text-muted-foreground">{label}</p>
-              <p className="mt-1 text-xs font-semibold text-foreground">{timestamp ? format(new Date(timestamp), "HH:mm") : "Pendente"}</p>
-            </li>
-          ))}
-        </ul>
+        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {hoje.items.map((item) => {
+            const Icon = HOJE_ICON[item.status];
+            return (
+              <button
+                key={item.id}
+                onClick={() => navigate(item.route)}
+                className="rounded-lg bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-primary/40 outline-none"
+                aria-label={`${item.label}: ${item.value ?? "desconhecido"} — ${item.detail}`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <Icon className={`h-3.5 w-3.5 shrink-0 ${HOJE_TONE[item.status]}`} />
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{item.label}</span>
+                </span>
+                <span className={`mt-1 block text-xl font-black tabular-nums ${HOJE_TONE[item.status]}`}>
+                  {item.value ?? "—"}
+                </span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{item.detail}</span>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       {/* Error alert */}
@@ -230,7 +294,7 @@ const AdminDashboard = () => {
       <UpcomingActivations />
 
       {/* Stats grid with micro progress bars */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {statCards.map((card, i) => {
           const total = totals[card.key] || 0;
           const active = actives[card.key] || 0;

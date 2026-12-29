@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { useTMDBSearch, type TMDBResult } from "@/hooks/useTMDB";
 import {
   useAllNewsReleases, useAddNewsRelease, useToggleNewsRelease, useDeleteNewsRelease,
@@ -26,11 +27,35 @@ import { usePagination } from "@/hooks/usePagination";
 import { ContentListFilters } from "@/components/admin/content/ContentListFilters";
 import { ContentListHeader } from "@/components/admin/content/ContentListHeader";
 import { ContentPagination } from "@/components/admin/content/ContentPagination";
-import { sortContent, usePersistedSort, useContentSelection } from "@/components/admin/content/contentListUtils";
-import { Search, Plus, Trash2, Star, ImageOff, Loader2, Sparkles, GripVertical, RefreshCw, X } from "lucide-react";
+import { sortContent, useContentSelection, type ContentSortMode } from "@/components/admin/content/contentListUtils";
+import { Search, Plus, Trash2, Star, ImageOff, Loader2, Sparkles, GripVertical, RefreshCw, X, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { NovidadesStatsBar } from "@/components/admin/NovidadesStatsBar";
 import { isExpired, validateSchedule, toDatetimeLocal, fromDatetimeLocal } from "@/lib/newsScheduling";
+import { storeDivulgarPrefill } from "@/components/admin/whatsapp/readyTexts";
+
+const NOVIDADES_SORT_KEY = "admin:novidadesSort";
+const SORT_MODES: ContentSortMode[] = ["manual", "newest", "oldest", "title_asc", "title_desc", "rating_desc", "rating_asc"];
+
+/**
+ * Ordenação persistida com padrão "mais recentes primeiro": quem acabou
+ * de adicionar uma novidade a encontra no topo (antes o padrão era a
+ * ordem manual/display_order, com o item novo no fim da lista). Uma
+ * escolha explícita anterior do admin continua respeitada; a ordem
+ * manual (arrastar) segue disponível no filtro de ordenação.
+ */
+function useNovidadesSort() {
+  const [sortMode, setSortModeState] = useState<ContentSortMode>(() => {
+    if (typeof window === "undefined") return "newest";
+    const stored = localStorage.getItem(NOVIDADES_SORT_KEY) as ContentSortMode | null;
+    return stored && SORT_MODES.includes(stored) ? stored : "newest";
+  });
+  const setSortMode = (v: ContentSortMode) => {
+    setSortModeState(v);
+    try { localStorage.setItem(NOVIDADES_SORT_KEY, v); } catch { /* ignore */ }
+  };
+  return { sortMode, setSortMode };
+}
 
 const TMDB_IMG = "https://image.tmdb.org/t/p/w780";
 const ratingColor = (r: number) => (r >= 7 ? "text-emerald-400" : r >= 5 ? "text-amber-400" : "text-red-400");
@@ -70,11 +95,12 @@ interface NovidadeRowProps {
   onToggle: (v: boolean) => void;
   onDelete: () => void;
   onDatesSave: (publish_at: string | null, expires_at: string | null) => void;
+  onDivulgar: () => void;
 }
 
 const NovidadeRow = ({
   item: m, refreshing, disabled, selected, selectionMode, dragDisabled,
-  onSelectChange, onBadgeChange, onRefresh, onToggle, onDelete, onDatesSave,
+  onSelectChange, onBadgeChange, onRefresh, onToggle, onDelete, onDatesSave, onDivulgar,
 }: NovidadeRowProps) => {
   const [publishDraft, setPublishDraft] = useState(() => toDatetimeLocal(m.publish_at));
   const [expiresDraft, setExpiresDraft] = useState(() => toDatetimeLocal(m.expires_at));
@@ -192,16 +218,44 @@ const NovidadeRow = ({
       </div>
 
       <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.04]">
-        <Button
-          size="icon"
-          variant="ghost"
-          className="h-11 w-11 rounded-md text-muted-foreground hover:text-amber-400"
-          disabled={refreshing || disabled}
-          onClick={onRefresh}
-          aria-label={`Atualizar dados de ${m.title}`}
-        >
-          <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-11 w-11 rounded-md text-muted-foreground hover:text-amber-400"
+            disabled={refreshing || disabled}
+            onClick={onRefresh}
+            aria-label={`Atualizar dados de ${m.title}`}
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+          </Button>
+          {(() => {
+            // Divulgar só o que o público já vê: inativo, agendado ou
+            // expirado não entra na mensagem (prometeria o invisível).
+            const divulgarBlocked = !m.active || publishFuture || isExpired(m);
+            const reason = !m.active
+              ? "Item inativo — ative antes de divulgar"
+              : publishFuture
+                ? "Publicação agendada — divulgue depois que entrar no ar"
+                : isExpired(m)
+                  ? "Item expirado — não está mais no catálogo público"
+                  : undefined;
+            return (
+              <Button
+                size="sm"
+                variant="outline"
+                className="min-h-11 gap-1.5 text-xs"
+                disabled={disabled || divulgarBlocked}
+                onClick={onDivulgar}
+                title={reason ?? "Pré-preencher a mensagem de WhatsApp com esta novidade (revisar e enviar manualmente)"}
+                aria-label={`Divulgar ${m.title} no WhatsApp`}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                Divulgar
+              </Button>
+            );
+          })()}
+        </div>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-1.5 cursor-pointer min-h-11 px-1">
             <span className="text-[11px] text-muted-foreground">{m.active ? "Ativo" : "Inativo"}</span>
@@ -275,6 +329,7 @@ const NovidadeRow = ({
 };
 
 const AdminNovidades = () => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { results, loading: searching, search, setResults, fetchDetails } = useTMDBSearch();
   const { data: items, isLoading } = useAllNewsReleases();
@@ -297,7 +352,7 @@ const AdminNovidades = () => {
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
   const [filter, setFilter] = useState<FilterMode>("all");
-  const { sortMode, setSortMode } = usePersistedSort("admin:novidadesSort");
+  const { sortMode, setSortMode } = useNovidadesSort();
   const [listSearch, setListSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<NewsRelease | null>(null);
@@ -487,6 +542,17 @@ const AdminNovidades = () => {
   };
 
   const missingGenreCount = all.filter((m) => !m.genres).length;
+
+  // "Divulgar": pré-preenche o compositor de WhatsApp com o texto desta
+  // novidade (handoff via sessionStorage, uso único). O dono revisa e
+  // envia manualmente lá — nada é enviado automaticamente daqui.
+  const handleDivulgar = (item: NewsRelease) => {
+    if (storeDivulgarPrefill(window.sessionStorage, item)) {
+      navigate("/admin/whatsapp");
+    } else {
+      toast.error("Não foi possível preparar a divulgação. Tente de novo.");
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -678,6 +744,7 @@ const AdminNovidades = () => {
                         onRefresh={() => handleRefreshOne(m)}
                         onToggle={(v) => toggleItem.mutate({ id: m.id, active: v })}
                         onDelete={() => setDeleteTarget(m)}
+                        onDivulgar={() => handleDivulgar(m)}
                         onDatesSave={(publish_at, expires_at) => {
                           // Publicação futura desativa até a hora (o job do
                           // banco reativa e limpa o publish_at); demais casos

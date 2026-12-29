@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Clock, Image, Trophy, Loader2, AlertTriangle, Newspaper } from "lucide-react";
 import { useState, useEffect, forwardRef } from "react";
 
-interface ScheduledItem {
+export interface ScheduledItem {
   id: string;
   type: "banner" | "game" | "news";
   label: string;
@@ -93,7 +93,8 @@ export function formatGameActivation(game: {
   };
 }
 
-const useScheduledItems = () =>
+/** Compartilhado com a faixa de ativações da Programação (mesma query/cache). */
+export const useScheduledItems = () =>
   useQuery({
     queryKey: ["scheduled_items"],
     queryFn: async () => {

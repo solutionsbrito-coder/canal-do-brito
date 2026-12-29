@@ -1,12 +1,12 @@
 import { useState, useEffect, useMemo } from "react";
-import { Link } from "react-router-dom";
 import { useSettings, useUpdateSetting } from "@/hooks/useSettings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Save, Loader2, Phone, Key, Info, Globe, Copy, Check, Tv, RotateCcw, Wrench, Github } from "lucide-react";
+import { Save, Loader2, Phone, Key, Info, Globe, Copy, Check, Tv, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
+import { diffSettings } from "./settingsDiff";
 
 const DEFAULT_TV_CHANNELS_JSON = JSON.stringify(
   [
@@ -46,15 +46,29 @@ const AdminConfiguracoes = () => {
     }
   }, [settings]);
 
-  const isDirty = useMemo(() => {
-    if (!settings) return false;
-    return (
-      whatsapp !== (settings.whatsapp || "") ||
-      tmdbKey !== (settings.tmdb_api_key || "") ||
-      siteUrl !== (settings.site_url || "") ||
-      tvChannelsJson !== (settings.tv_channels || DEFAULT_TV_CHANNELS_JSON)
-    );
-  }, [whatsapp, tmdbKey, siteUrl, tvChannelsJson, settings]);
+  // Valores carregados com os mesmos defaults que o formulário mostra ao
+  // abrir — a base do diff (item 11: gravar só o que mudou).
+  const loadedValues = useMemo<Record<string, string>>(
+    () => ({
+      whatsapp: settings?.whatsapp || "",
+      tmdb_api_key: settings?.tmdb_api_key || "",
+      site_url: settings?.site_url || "",
+      tv_channels: settings?.tv_channels || DEFAULT_TV_CHANNELS_JSON,
+    }),
+    [settings],
+  );
+  const changes = useMemo(
+    () =>
+      settings
+        ? diffSettings(
+            loadedValues,
+            { whatsapp, tmdb_api_key: tmdbKey, site_url: siteUrl, tv_channels: tvChannelsJson },
+            ["tv_channels"],
+          )
+        : [],
+    [settings, loadedValues, whatsapp, tmdbKey, siteUrl, tvChannelsJson],
+  );
+  const isDirty = changes.length > 0;
 
   const handleSave = async () => {
     if (whatsapp && !/^\d{10,15}$/.test(whatsapp)) {
@@ -82,15 +96,21 @@ const AdminConfiguracoes = () => {
       }
     }
 
+    // Sem alterações: no-op com feedback, nenhuma escrita na BD.
+    if (changes.length === 0) {
+      toast.info("Nenhuma alteração para salvar.");
+      return;
+    }
+
     try {
-      await Promise.all([
-        updateSetting.mutateAsync({ key: "whatsapp", value: whatsapp }),
-        updateSetting.mutateAsync({ key: "tmdb_api_key", value: tmdbKey }),
-        updateSetting.mutateAsync({ key: "site_url", value: siteUrl }),
-        updateSetting.mutateAsync({ key: "tv_channels", value: tvChannelsJson }),
-      ]);
+      // Só os campos alterados — não reescrever o objeto inteiro.
+      await Promise.all(changes.map((c) => updateSetting.mutateAsync(c)));
       setSaved(true);
-      toast.success("Configurações salvas!");
+      toast.success(
+        changes.length === 1
+          ? "Configuração salva!"
+          : `${changes.length} configurações salvas!`,
+      );
       setTimeout(() => setSaved(false), 2500);
     } catch (err: any) {
       toast.error(err.message);
@@ -207,25 +227,6 @@ const AdminConfiguracoes = () => {
         </div>
       </div>
 
-      {/* Ferramentas técnicas */}
-      <div className="glass-panel rounded-xl overflow-hidden">
-        <div className="p-4 border-b border-white/[0.06]">
-          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-            <Wrench className="h-4 w-4 text-sky-400" />
-            Ferramentas técnicas
-          </h3>
-        </div>
-        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-medium text-foreground">Diagnóstico GitHub</p>
-            <p className="text-[11px] text-muted-foreground/70">Verifica a conexão do repositório e a publicação do app. Uso ocasional.</p>
-          </div>
-          <Button asChild variant="outline" size="sm" className="min-h-11 gap-1.5 border-white/[0.1]">
-            <Link to="/admin/diagnostico-github"><Github className="h-4 w-4" /> Ver detalhes</Link>
-          </Button>
-        </div>
-      </div>
-
       {/* About */}
       <div className="glass-panel rounded-xl p-4">
         <div className="flex items-center gap-2">
@@ -237,7 +238,7 @@ const AdminConfiguracoes = () => {
       {/* Save */}
       <Button
         onClick={handleSave}
-        disabled={updateSetting.isPending || !isDirty}
+        disabled={updateSetting.isPending}
         className="w-full min-h-[48px] text-sm font-semibold shadow-lg shadow-primary/20 transition-all duration-200"
         aria-label={saved ? "Configurações salvas" : "Salvar configurações"}
       >
@@ -248,7 +249,7 @@ const AdminConfiguracoes = () => {
         ) : (
           <Save className="h-4 w-4 mr-2" />
         )}
-        {saved ? "Salvo!" : "Salvar"}
+        {saved ? "Salvo!" : isDirty ? `Salvar (${changes.length} alteraç${changes.length === 1 ? "ão" : "ões"})` : "Salvar"}
       </Button>
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {saved ? "Configurações salvas com sucesso" : ""}

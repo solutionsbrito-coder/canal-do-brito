@@ -6,7 +6,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Beaker, Copy, Check, MessageCircle, Plus, RotateCcw, Trash2, Trophy } from "lucide-react";
+import { Beaker, ChevronDown, ChevronUp, Copy, Check, MessageCircle, Plus, RotateCcw, Trash2, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useSiteUrl } from "@/hooks/useSiteUrl";
@@ -118,6 +118,10 @@ const FunnelStat = ({ label, value, accent }: { label: string; value: string | n
 
 export const ABTemplateLab = () => {
   const siteUrl = useSiteUrl();
+  // Recolhido por padrão: a rotina é compor/enviar; o laboratório A/B é
+  // ferramenta ocasional e não deve empurrar o histórico para baixo nem
+  // buscar métricas antes de ser aberto.
+  const [open, setOpen] = useState(false);
   const [templates, setTemplates] = useState<ABTemplate[]>(() => loadABTemplates());
   const [funnel, setFunnel] = useState<FunnelRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -172,8 +176,9 @@ export const ABTemplateLab = () => {
     setPendingReset(false);
   };
 
-  // Fetch funnel metrics from analytics_events
+  // Fetch funnel metrics from analytics_events (só com o laboratório aberto)
   useEffect(() => {
+    if (!open) return;
     let cancelled = false;
     (async () => {
       setLoading(true);
@@ -225,7 +230,7 @@ export const ABTemplateLab = () => {
       }
     })();
     return () => { cancelled = true; };
-  }, [templates, refreshTick, windowDays]);
+  }, [open, templates, refreshTick, windowDays]);
 
   // Veredito honesto: vencedor só com amostra mínima POR VARIANTE e pela
   // taxa de clique (antes bastavam 4 envios no total e ganhava quem tinha
@@ -247,17 +252,29 @@ export const ABTemplateLab = () => {
     <div className="space-y-3 admin-stagger-5">
       <div className="glass-panel rounded-xl p-3 sm:p-4 space-y-3">
         <div className="flex items-start justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-controls="ab-template-lab-body"
+            className="flex items-center gap-2 min-w-0 text-left min-h-11 flex-1"
+          >
             <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20 shrink-0">
               <Beaker className="h-4 w-4 text-primary" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="text-sm font-bold text-foreground">Laboratório A/B de Textos</div>
               <p className="text-[10px] text-muted-foreground">
-                Edite duas variantes por template. Cada link recebe um identificador de conteúdo da campanha distinto e o painel compara os cliques.
+                {open
+                  ? "Edite duas variantes por template. Cada link recebe um identificador de conteúdo da campanha distinto e o painel compara os cliques."
+                  : "Recolhido — toque para abrir e comparar variantes de texto."}
               </p>
             </div>
-          </div>
+            {open
+              ? <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden />
+              : <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden />}
+          </button>
+          {open && (
           <div className="flex gap-1.5 flex-wrap">
             {[7, 30].map((d) => (
               <button
@@ -280,9 +297,12 @@ export const ABTemplateLab = () => {
               Restaurar
             </Button>
           </div>
+          )}
         </div>
       </div>
 
+      {open && (
+      <div id="ab-template-lab-body" className="space-y-3">
       {templates.map((t) => {
         const linkA = buildDeepLink(siteUrl, t.tab, { short: true, content: abUtmContent(t.id, "A") });
         const linkB = buildDeepLink(siteUrl, t.tab, { short: true, content: abUtmContent(t.id, "B") });
@@ -383,6 +403,8 @@ export const ABTemplateLab = () => {
           </div>
         );
       })}
+      </div>
+      )}
 
       <AlertDialog open={pendingReset} onOpenChange={(o) => !o && setPendingReset(false)}>
         <AlertDialogContent>

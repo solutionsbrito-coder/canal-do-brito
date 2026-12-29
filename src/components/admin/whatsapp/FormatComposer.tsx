@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
-import { Copy, Check, MessageCircle, RotateCcw, AlertTriangle, Link2, Pencil, Eye } from "lucide-react";
+import { Copy, Check, MessageCircle, RotateCcw, AlertTriangle, Link2, Pencil, Eye, Megaphone } from "lucide-react";
 import { toast } from "sonner";
 import type { DailyGame } from "@/hooks/useDailyGames";
 import { useActiveMovies } from "@/hooks/useMovies";
@@ -17,6 +17,7 @@ import {
   WPP_FORMATS, getFormatMeta, type WppFormatId, type WppMessageResult,
   buildFullMessage, buildShortMessage, buildLiveMessage, buildUpcomingMessage, buildContentMessage,
 } from "@/lib/whatsappFormats";
+import { consumeDivulgarPrefill, type DivulgarPrefill } from "./readyTexts";
 
 const MESSAGE_LOG_MAX = 2500;
 
@@ -179,6 +180,23 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
   const [copied, setCopied] = useState(false);
   // Ação aguardando confirmação por causa dos avisos (editado/data/etc.).
   const [pendingAction, setPendingAction] = useState<"copy" | "send" | null>(null);
+  // Prefill vindo de Admin › Novidades ("Divulgar"): texto de UMA novidade
+  // para revisar/editar e enviar manualmente. Uso único (sessionStorage é
+  // apagado na leitura) e fora do mapa de edições por data+formato, para
+  // não disparar o aviso "programação mudou" quando o catálogo carregar.
+  const [divulgar, setDivulgar] = useState<DivulgarPrefill | null>(null);
+  useEffect(() => {
+    try {
+      const prefill = consumeDivulgarPrefill(window.sessionStorage);
+      if (prefill) {
+        setDivulgar(prefill);
+        setFormatId("filmes-series");
+        document.getElementById("wpp-composer")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      }
+    } catch { /* storage indisponível: segue sem prefill */ }
+    // Só na montagem: o handoff é consumido uma vez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const meta = getFormatMeta(formatId);
   const isContent = formatId === "filmes-series";
@@ -226,11 +244,16 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
   const provisional = gamesLoading && !isContent;
   const isEdited = editState.isEdited && !provisional;
   const programmingChanged = editState.programmingChanged && !provisional;
-  const finalText = (edited ?? result.text).trim();
+  const finalText = (divulgar
+    ? divulgar.text.replace(/\{LINK\}/g, link)
+    : edited ?? result.text).trim();
   const canShare = finalText.length > 0 && !gamesLoading;
-  const shareWarnings = buildWppShareWarnings({
-    dateStr, todayStr, isContent, isEdited, programmingChanged,
-  });
+  const shareWarnings = [
+    ...(divulgar
+      ? [`Texto pré-preenchido a partir da novidade "${divulgar.title}" — confira o texto e o link antes de compartilhar. Nada foi enviado automaticamente.`]
+      : []),
+    ...buildWppShareWarnings({ dateStr, todayStr, isContent, isEdited, programmingChanged }),
+  ];
 
   // Ao trocar de data/formato o modo de edição fecha para mostrar a prévia nova.
   useEffect(() => { setEditing(false); }, [formatId, dateStr]);
@@ -245,8 +268,8 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
     action,
     format: formatId,
     date: isContent ? null : dateStr,
-    game_count: result.count,
-    edited: isEdited,
+    game_count: divulgar ? 0 : result.count,
+    edited: isEdited || !!divulgar,
     message: finalText.slice(0, MESSAGE_LOG_MAX),
   });
 
@@ -279,6 +302,7 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
 
   const onRestore = () => {
     setEdits((e) => removeWppEdit(e, dateStr, formatId));
+    setDivulgar(null);
     toast.success("Texto padrão restaurado.");
   };
 
@@ -291,7 +315,12 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
         <span className="text-[10px] text-muted-foreground">
           {isContent ? "Catálogo atual" : `Programação de ${d}/${m}`}
           {!isContent && !gamesLoading && ` · ${result.count} ${result.count === 1 ? "jogo" : "jogos"} na mensagem`}
-          {isEdited && (
+          {divulgar && (
+            <span className="ml-1.5 px-1.5 py-0.5 rounded border border-primary/30 bg-primary/10 text-primary font-bold">
+              divulgação pré-preenchida
+            </span>
+          )}
+          {isEdited && !divulgar && (
             <span className="ml-1.5 px-1.5 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-200 font-bold">
               editado manualmente
             </span>
@@ -310,7 +339,7 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
               role="radio"
               aria-checked={active}
               title={f.description}
-              onClick={() => setFormatId(f.id)}
+              onClick={() => { setDivulgar(null); setFormatId(f.id); }}
               className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors min-h-11 ${
                 active
                   ? "bg-primary/20 border-primary/40 text-primary"
@@ -339,8 +368,22 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
         </label>
       )}
 
+      {/* Prefill de Novidades ("Divulgar") */}
+      {divulgar && (
+        <div className="rounded-lg border border-primary/30 bg-primary/5 p-2" aria-live="polite">
+          <p className="text-[11px] text-foreground flex items-start gap-1.5">
+            <Megaphone className="h-3.5 w-3.5 shrink-0 mt-px text-primary" aria-hidden />
+            <span>
+              Texto de divulgação de <strong>{divulgar.title}</strong> pré-preenchido a partir de
+              Novidades. Revise, edite se quiser e envie manualmente — nada foi enviado automaticamente.
+              {" "}Use {"{LINK}"} onde o link rastreado deve entrar.
+            </span>
+          </p>
+        </div>
+      )}
+
       {/* Avisos */}
-      {result.warnings.length > 0 && (
+      {result.warnings.length > 0 && !divulgar && (
         <ul className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-2 space-y-0.5" aria-live="polite">
           {result.warnings.map((w) => (
             <li key={w} className="text-[11px] text-amber-200 flex items-start gap-1.5">
@@ -351,7 +394,7 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
       )}
 
       {/* Edição manual desta data+formato / programação mudou desde a edição */}
-      {(isEdited || programmingChanged) && (
+      {(isEdited || programmingChanged) && !divulgar && (
         <div
           className={`rounded-lg border p-2 space-y-0.5 ${programmingChanged ? "border-rose-500/30 bg-rose-500/5" : "border-amber-500/20 bg-amber-500/5"}`}
           aria-live="polite"
@@ -379,8 +422,12 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
           <label htmlFor="wpp-format-edit" className="text-[11px] font-semibold text-foreground">Editar mensagem</label>
           <Textarea
             id="wpp-format-edit"
-            value={edited ?? result.text}
-            onChange={(e) => setEdits((prev) => applyWppEdit(prev, dateStr, formatId, e.target.value.slice(0, 4096), result.text))}
+            value={divulgar ? divulgar.text : edited ?? result.text}
+            onChange={(e) => {
+              const text = e.target.value.slice(0, 4096);
+              if (divulgar) setDivulgar({ ...divulgar, text });
+              else setEdits((prev) => applyWppEdit(prev, dateStr, formatId, text, result.text));
+            }}
             maxLength={4096}
             className="text-xs min-h-[220px] bg-background/50 border-border/30 font-mono"
           />
@@ -438,7 +485,7 @@ export const FormatComposer = ({ games, gamesLoading, dateStr, todayStr, siteUrl
           {editing ? <Eye className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
           {editing ? "Prévia" : "Editar"}
         </Button>
-        {isEdited && (
+        {(isEdited || divulgar) && (
           <Button size="sm" variant="ghost" onClick={onRestore} className="gap-1.5 text-xs min-h-[44px]" aria-label="Restaurar texto padrão">
             <RotateCcw className="h-3.5 w-3.5" /> Restaurar padrão
           </Button>

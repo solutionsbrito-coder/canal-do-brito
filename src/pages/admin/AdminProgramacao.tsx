@@ -5,6 +5,8 @@ import { useAllBanners, useCreateBanner, useUpdateBanner, useDeleteBanner, CATEG
 import { ProgramacaoTexto } from "@/components/admin/ProgramacaoTexto";
 import { ScheduleVersionHistory } from "@/components/admin/ScheduleVersionHistory";
 import { DailyGamesManager } from "@/components/admin/DailyGamesManager";
+import { ActivationsStrip } from "@/components/admin/ActivationsStrip";
+import { parseAdminProgramacaoParams, applyAdminProgramacaoParams } from "@/components/admin/adminProgramacaoUrl";
 import { ArchivedGamesManager } from "@/components/admin/ArchivedGamesManager";
 import { ExpiredBannersAlert } from "@/components/admin/ExpiredBannersAlert";
 import { BannerCard } from "@/components/admin/BannerCard";
@@ -332,8 +334,20 @@ type Section = "categories" | "programacao";
 const AdminProgramacao = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
-  const initialTab: Section = tabParam === "categories" ? "categories" : "programacao";
-  const [activeSection, setActiveSection] = useState<Section>(initialTab);
+  // A aba também vem da URL: voltar/avançar restaura a seção, não só a
+  // montagem inicial.
+  const activeSection: Section = tabParam === "categories" ? "categories" : "programacao";
+  const setActiveSection = useCallback(
+    (section: Section) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        if (section === "categories") next.set("tab", "categories");
+        else next.delete("tab");
+        return next;
+      });
+    },
+    [setSearchParams],
+  );
 
   const [selectedCategory, setSelectedCategory] = useState<BannerCategory>("cover");
   // Single source of truth for the programming date: the paste flow
@@ -341,7 +355,27 @@ const AdminProgramacao = () => {
   // (DailyGamesManager, "Data da programação") used to keep independent
   // dates, so a game could be pasted for one day while the list showed
   // another. Both controls now read/write this one value.
-  const [programmingDate, setProgrammingDate] = useState(() => getLocalDateString());
+  // Data + busca de jogos vivem na URL (?date=2026-12-30&q=flamengo):
+  // deep-link, refresh e voltar/avançar mantêm o contexto. A URL é a
+  // fonte da verdade — ler dela (não de useState) é o que faz o botão
+  // voltar funcionar. Data entra no histórico; busca usa replace para
+  // não encher o histórico a cada tecla.
+  const { date: programmingDate, q: gamesSearch } = parseAdminProgramacaoParams(
+    searchParams,
+    getLocalDateString(),
+  );
+  const setProgrammingDate = useCallback(
+    (date: string) => {
+      setSearchParams((prev) => applyAdminProgramacaoParams(prev, { date }));
+    },
+    [setSearchParams],
+  );
+  const setGamesSearch = useCallback(
+    (q: string) => {
+      setSearchParams((prev) => applyAdminProgramacaoParams(prev, { q }), { replace: true });
+    },
+    [setSearchParams],
+  );
   const { data: banners, isLoading } = useAllBanners(selectedCategory);
   const { data: allBanners } = useAllBanners();
   const countsByCategory = useMemo(() => {
@@ -385,10 +419,8 @@ const AdminProgramacao = () => {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const handleSetSection = useCallback((section: Section) => {
-    setActiveSection(section);
-    setSearchParams(section === "programacao" ? {} : { tab: section });
-  }, [setSearchParams]);
+  // Trocar de seção preserva date/q (antes apagava todos os params).
+  const handleSetSection = setActiveSection;
 
   const minDatetime = getScheduleDate(0).slice(0, 16);
   const scheduleInvalid = scheduleMode !== "none" && !isFutureSchedule(scheduleDate);
@@ -705,9 +737,15 @@ const AdminProgramacao = () => {
               </PopoverContent>
             </Popover>
           </div>
+          <ActivationsStrip />
           <ProgramacaoTexto selectedDate={programmingDate} onSelectedDateChange={setProgrammingDate} />
           <ScheduleVersionHistory />
-          <DailyGamesManager selectedDate={programmingDate} onSelectedDateChange={setProgrammingDate} />
+          <DailyGamesManager
+            selectedDate={programmingDate}
+            onSelectedDateChange={setProgrammingDate}
+            search={gamesSearch}
+            onSearchChange={setGamesSearch}
+          />
           <ArchivedGamesManager />
         </div>
       )}

@@ -21,6 +21,9 @@ import { ABTemplateLab } from "@/components/admin/whatsapp/ABTemplateLab";
 import { ShareHistory } from "@/components/admin/whatsapp/ShareHistory";
 import { FormatComposer, openWhatsApp } from "@/components/admin/whatsapp/FormatComposer";
 import { useShareLandingCounts } from "@/hooks/useShareLandingCounts";
+import { useActiveNewsReleases } from "@/hooks/useNewsReleases";
+import { prepareGames } from "@/lib/whatsappFormats";
+import { buildReadyTexts, type ReadyText } from "@/components/admin/whatsapp/readyTexts";
 
 type DeepTab = PublicTab;
 
@@ -36,7 +39,7 @@ const handleCopy = async (text: string, onAfterCopy?: () => void) => {
   }
 };
 
-const CopyButton = ({ text, label, onAfterCopy, className }: { text: string; label: string; onAfterCopy?: () => void; className?: string }) => {
+const CopyButton = ({ text, label, onAfterCopy, className, disabled }: { text: string; label: string; onAfterCopy?: () => void; className?: string; disabled?: boolean }) => {
   const [copied, setCopied] = useState(false);
   const onClick = async () => {
     await handleCopy(text, () => {
@@ -46,7 +49,7 @@ const CopyButton = ({ text, label, onAfterCopy, className }: { text: string; lab
     });
   };
   return (
-    <Button size="sm" variant="outline" onClick={onClick} className={`flex-1 gap-1.5 text-xs min-h-[44px] ${className ?? ""}`}>
+    <Button size="sm" variant="outline" onClick={onClick} disabled={disabled} className={`flex-1 gap-1.5 text-xs min-h-[44px] ${className ?? ""}`}>
       {copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
       {copied ? "Copiado" : label}
     </Button>
@@ -54,7 +57,7 @@ const CopyButton = ({ text, label, onAfterCopy, className }: { text: string; lab
 };
 
 
-const MessageCard = ({ template, siteUrl, accessCount }: { template: { id: string; label: string; text: string; tab?: DeepTab }; siteUrl: string; accessCount?: number }) => {
+const MessageCard = ({ template, siteUrl, accessCount }: { template: ReadyText; siteUrl: string; accessCount?: number }) => {
   const link = buildDeepLink(siteUrl, template.tab, { short: true, content: `tpl-${template.id}` });
   const finalText = template.text.replace("LINK_PLACEHOLDER", link);
 
@@ -86,9 +89,14 @@ const MessageCard = ({ template, siteUrl, accessCount }: { template: { id: strin
       <pre className="text-[11px] text-muted-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed bg-background/50 rounded-lg p-3 max-h-[140px] overflow-y-auto">
         {finalText}
       </pre>
+      {template.unavailableReason && (
+        <p className="text-[11px] text-amber-200 flex items-start gap-1.5" role="note">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" aria-hidden /> {template.unavailableReason}
+        </p>
+      )}
       <div className="flex gap-2">
-        <CopyButton text={finalText} label="Copiar" onAfterCopy={() => trackShare({ ...shareMeta, action: "copy" })} />
-        <Button size="sm" onClick={() => openWhatsApp(finalText, shareMeta)} className="flex-1 gap-1.5 text-xs bg-[hsl(142,70%,38%)] hover:bg-[hsl(142,70%,32%)] text-white min-h-[44px]">
+        <CopyButton text={finalText} label="Copiar" disabled={!!template.unavailableReason} onAfterCopy={() => trackShare({ ...shareMeta, action: "copy" })} />
+        <Button size="sm" disabled={!!template.unavailableReason} onClick={() => openWhatsApp(finalText, shareMeta)} className="flex-1 gap-1.5 text-xs bg-[hsl(142,70%,38%)] hover:bg-[hsl(142,70%,32%)] text-white min-h-[44px]">
           <MessageCircle className="h-3.5 w-3.5" />
           Enviar
         </Button>
@@ -264,20 +272,17 @@ const AdminWhatsApp = () => {
     : "";
   const charCount = customFinal.length;
 
-  const fDate = format(new Date(), "dd/MM/yyyy");
-  const dName = format(new Date(), "EEEE", { locale: ptBR });
-  const templates = useMemo(() => ([
-    { id: "geral", label: "📺 Geral do Dia",
-      text: `📺 *Programação do Dia*\n\n📅 ${dName}, ${fDate}\n\nConfira os jogos, novidades e indicações de hoje no portal da Brito Solutions.\n\n👉 LINK_PLACEHOLDER` },
-    { id: "jogos", label: "⚽ Jogos", tab: "schedule" as DeepTab,
-      text: `⚽ *Jogos de Hoje Atualizados*\n\n📅 ${fDate}\n\nVeja horários, canais e destaques do dia.\n\n👉 LINK_PLACEHOLDER` },
-    { id: "entretenimento", label: "🍿 Entretenimento", tab: "novidades" as DeepTab,
-      text: `🍿 *Assista Hoje*\n\nFilmes, séries, novidades e lançamentos do dia em um só lugar.\n\n👉 LINK_PLACEHOLDER` },
-    { id: "aovivo", label: "🔴 Ao Vivo", tab: "schedule" as DeepTab,
-      text: `🔴 *Ao Vivo Agora*\n\nVeja os jogos que estão rolando neste momento.\n\n👉 LINK_PLACEHOLDER` },
-    { id: "novidades", label: "🆕 Novidades", tab: "novidades" as DeepTab,
-      text: `🆕 *Novidades da Semana*\n\nFilmes, séries e lançamentos recém-adicionados.\n\n👉 LINK_PLACEHOLDER` },
-  ]), [dName, fDate]);
+  // Textos prontos dinâmicos: data selecionada, contagem real de jogos,
+  // ao vivo só se houver jogo rolando, novidades só com dado real
+  // (ver readyTexts.ts). Novidades ativas já são carregadas pelo
+  // compositor — mesma query, sem busca extra.
+  const { data: activeNews } = useActiveNewsReleases();
+  const templates = useMemo(() => buildReadyTexts({
+    games: gamesLoading ? undefined : dayGames,
+    dateStr: selectedDate,
+    todayStr,
+    news: activeNews,
+  }), [gamesLoading, dayGames, selectedDate, todayStr, activeNews]);
 
   const dayChips: { value: string; label: string }[] = [
     { value: todayStr, label: "Hoje" },
@@ -287,7 +292,7 @@ const AdminWhatsApp = () => {
 
   // Access counts (last 7d) for quick links + templates
   const trackedContents = useMemo(() => [
-    "quick-live", "quick-novidades", "quick-schedule",
+    "quick-novidades", "quick-schedule",
     ...templates.map((t) => `tpl-${t.id}`),
   ], [templates]);
   const { counts: landingCounts } = useShareLandingCounts(trackedContents, 7);
@@ -315,76 +320,8 @@ const AdminWhatsApp = () => {
         </div>
       </div>
 
-      {/* Quick Link */}
-      <div className="glass-panel rounded-xl p-3 sm:p-4 space-y-3 admin-stagger-2">
-        <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20">
-            <Link2 className="h-4 w-4 text-primary" />
-          </div>
-          <span className="text-sm font-bold text-foreground">Link do Site</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <code className="flex-1 text-xs text-muted-foreground bg-background/50 rounded-lg px-3 py-2.5 truncate">{siteUrl}</code>
-          <CopyButton text={siteUrl} label="Copiar" className="!flex-none w-auto px-3" />
-        </div>
-      </div>
-
-      {/* Quick Tab Links */}
-      <div className="glass-panel rounded-xl p-3 sm:p-4 space-y-3 admin-stagger-3">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20 shrink-0">
-              <Link2 className="h-4 w-4 text-primary" />
-            </div>
-            <span className="text-sm font-bold text-foreground truncate">Links rápidos por aba</span>
-          </div>
-          <span className="text-[10px] font-bold text-primary uppercase tracking-wider shrink-0" title="Links curtos /s/<aba> com rastreio embutido">
-            ● rastreado
-          </span>
-        </div>
-        <div className="flex flex-col gap-2">
-          {([
-            { tab: "schedule" as DeepTab, label: "Programação", emoji: "📅", msg: "📅 Programação completa de hoje no portal 👇" },
-            { tab: "novidades" as DeepTab, label: "Filmes e Séries", emoji: "🎬", msg: "🎬 Filmes e séries da semana — confira os lançamentos 👇" },
-          ]).map(({ tab, label, emoji, msg }) => {
-            const content = `quick-${tab}`;
-            const link = buildDeepLink(siteUrl, tab, { short: true, content });
-            const text = `${msg}\n\n${link}`;
-            const accesses = landingCounts[content] ?? 0;
-            return (
-              <div key={tab} className="flex items-center gap-2 rounded-lg border border-border/30 bg-background/40 px-2.5 py-2 flex-wrap sm:flex-nowrap">
-                <span className="text-sm font-bold text-foreground truncate flex-1 min-w-0" title={link}>
-                  <span aria-hidden>{emoji}</span> {label}
-                </span>
-                {accesses > 0 && (
-                  <span className="text-[9px] font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded px-1.5 py-0.5 shrink-0">
-                    {accesses} acesso{accesses === 1 ? "" : "s"}
-                  </span>
-                )}
-                <div className="flex gap-2 w-full sm:w-auto">
-                  <CopyButton
-                    text={link}
-                    label="Copiar"
-                    onAfterCopy={() => trackShare({ surface: "admin-whatsapp-quick", tab, utm_campaign: `share-${TAB_SLUGS[tab]}`, utm_content: content, action: "copy" })}
-                  />
-                  <Button
-                    size="sm"
-                    onClick={() => openWhatsApp(text, { surface: "admin-whatsapp-quick", tab, utm_campaign: `share-${TAB_SLUGS[tab]}`, utm_content: content, action: "open" })}
-                    className="gap-1.5 text-xs bg-[hsl(142,70%,38%)] hover:bg-[hsl(142,70%,32%)] text-white min-h-[44px] px-3"
-                    aria-label={`Enviar ${label} no WhatsApp`}
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    Enviar
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Day Selector + Preview */}
-      <div className="space-y-3 admin-stagger-4">
+      {/* Compositor no topo: rotina diária é compor e enviar */}
+      <div className="space-y-3 admin-stagger-2">
         <div className="flex items-center gap-2 flex-wrap">
           <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
           <div className="flex gap-1.5 flex-wrap">
@@ -427,8 +364,26 @@ const AdminWhatsApp = () => {
         />
       </div>
 
+      {/* Textos prontos dinâmicos (dados reais da data selecionada) */}
+      <div className="admin-stagger-3">
+        <div className="flex items-center gap-2 mb-1">
+          <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20">
+            <Copy className="h-4 w-4 text-primary" />
+          </div>
+          <span className="text-sm font-bold text-foreground">Textos Prontos</span>
+        </div>
+        <p className="text-[11px] text-muted-foreground mb-3">
+          Preenchidos com os dados reais de {dayLabel.toLowerCase()} — contagem de jogos, ao vivo e novidades só aparecem quando existem.
+        </p>
+        <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
+          {templates.map((t) => (
+            <MessageCard key={t.id} template={t} siteUrl={siteUrl} accessCount={landingCounts[`tpl-${t.id}`] ?? 0} />
+          ))}
+        </div>
+      </div>
+
       {/* Custom Message */}
-      <div className="glass-panel rounded-xl p-3 sm:p-4 space-y-3 admin-stagger-5">
+      <div className="glass-panel rounded-xl p-3 sm:p-4 space-y-3 admin-stagger-4">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20">
@@ -495,26 +450,89 @@ const AdminWhatsApp = () => {
         </div>
       </div>
 
-      {/* Pre-built Templates */}
-      <div className="admin-stagger-5">
-        <div className="flex items-center gap-2 mb-3">
+      {/* Quick Link */}
+      <div className="glass-panel rounded-xl p-3 sm:p-4 space-y-3 admin-stagger-5">
+        <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20">
-            <Copy className="h-4 w-4 text-primary" />
+            <Link2 className="h-4 w-4 text-primary" />
           </div>
-          <span className="text-sm font-bold text-foreground">Textos Prontos</span>
+          <span className="text-sm font-bold text-foreground">Link do Site</span>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
-          {templates.map((t) => (
-            <MessageCard key={t.id} template={t} siteUrl={siteUrl} accessCount={landingCounts[`tpl-${t.id}`] ?? 0} />
-          ))}
+        <div className="flex items-center gap-2">
+          <code className="flex-1 text-xs text-muted-foreground bg-background/50 rounded-lg px-3 py-2.5 truncate">{siteUrl}</code>
+          <CopyButton text={siteUrl} label="Copiar" className="!flex-none w-auto px-3" />
+        </div>
       </div>
 
-      {/* A/B Template Lab */}
+      {/* Quick Tab Links */}
+      <div className="glass-panel rounded-xl p-3 sm:p-4 space-y-3 admin-stagger-5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20 shrink-0">
+              <Link2 className="h-4 w-4 text-primary" />
+            </div>
+            <span className="text-sm font-bold text-foreground truncate">Links rápidos por aba</span>
+          </div>
+          <span className="text-[10px] font-bold text-primary uppercase tracking-wider shrink-0" title="Links curtos /s/<aba> com rastreio embutido">
+            ● rastreado
+          </span>
+        </div>
+        <div className="flex flex-col gap-2">
+          {([
+            {
+              tab: "schedule" as DeepTab, label: "Programação", emoji: "📅",
+              msg: selectedDate === todayStr && !gamesLoading && prepareGames(dayGames ?? []).length > 0
+                ? `📅 ${prepareGames(dayGames ?? []).length} jogo(s) hoje — programação completa no Canal do Brito 👇`
+                : "📅 Programação esportiva no Canal do Brito 👇",
+            },
+            {
+              tab: "novidades" as DeepTab, label: "Filmes e Séries", emoji: "🎬",
+              msg: activeNews && activeNews.length > 0
+                ? `🎬 ${activeNews.length} novidade(s) de filmes e séries no catálogo 👇`
+                : "🎬 Filmes e séries no Canal do Brito 👇",
+            },
+          ]).map(({ tab, label, emoji, msg }) => {
+            const content = `quick-${tab}`;
+            const link = buildDeepLink(siteUrl, tab, { short: true, content });
+            const text = `${msg}\n\n${link}`;
+            const accesses = landingCounts[content] ?? 0;
+            return (
+              <div key={tab} className="flex items-center gap-2 rounded-lg border border-border/30 bg-background/40 px-2.5 py-2 flex-wrap sm:flex-nowrap">
+                <span className="text-sm font-bold text-foreground truncate flex-1 min-w-0" title={link}>
+                  <span aria-hidden>{emoji}</span> {label}
+                </span>
+                {accesses > 0 && (
+                  <span className="text-[9px] font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded px-1.5 py-0.5 shrink-0">
+                    {accesses} acesso{accesses === 1 ? "" : "s"}
+                  </span>
+                )}
+                <div className="flex gap-2 w-full sm:w-auto">
+                  <CopyButton
+                    text={link}
+                    label="Copiar"
+                    onAfterCopy={() => trackShare({ surface: "admin-whatsapp-quick", tab, utm_campaign: `share-${TAB_SLUGS[tab]}`, utm_content: content, action: "copy" })}
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => openWhatsApp(text, { surface: "admin-whatsapp-quick", tab, utm_campaign: `share-${TAB_SLUGS[tab]}`, utm_content: content, action: "open" })}
+                    className="gap-1.5 text-xs bg-[hsl(142,70%,38%)] hover:bg-[hsl(142,70%,32%)] text-white min-h-[44px] px-3"
+                    aria-label={`Enviar ${label} no WhatsApp`}
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Enviar
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* A/B Template Lab (recolhido por padrão) */}
       <ABTemplateLab />
 
-      {/* Histórico de envios */}
+      {/* Histórico de envios (abaixo do compositor) */}
       <ShareHistory />
-    </div>
     </div>
   );
 };
