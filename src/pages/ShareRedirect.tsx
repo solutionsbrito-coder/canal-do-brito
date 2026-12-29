@@ -1,15 +1,16 @@
 import { useEffect, useMemo } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { SLUG_TO_TAB, TAB_SLUGS } from "@/lib/utils";
-import { track } from "@/lib/analytics";
+import { track, storeAttribution } from "@/lib/analytics";
 
-const ATTRIBUTION_KEY = "cdb:attribution";
 const CONTENT_RE = /^[a-z0-9-]{1,80}$/;
 
 /**
  * Internal short-link redirector.
  * URL: /s/<slug>[?c=<tag>]  →  registers landing_with_utm + redirects to /<slug>
- * Keeps shared links short and clean while preserving CTR/Conversion analytics.
+ * Keeps shared links short and clean while preserving CTR/engagement analytics.
+ * A atribuição vai para a chave unificada de analytics.ts (storeAttribution);
+ * antes ia para uma chave própria que ninguém lia e o funil subcontava.
  */
 export default function ShareRedirect() {
   const { slug = "" } = useParams<{ slug: string }>();
@@ -53,7 +54,7 @@ export default function ShareRedirect() {
       captured_at: new Date().toISOString(),
       via: "short-link",
     };
-    try { sessionStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(payload)); } catch { /* noop */ }
+    storeAttribution(payload);
     track("landing_with_utm", payload);
   }, [slug, content]);
 

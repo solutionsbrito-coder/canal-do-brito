@@ -38,6 +38,24 @@ export interface ParsedGame {
   sport_type?: SportType;
   /** Como o esporte foi classificado: tag explícita, emoji, cabeçalho de seção, texto ou padrão */
   sportSource?: "tag" | "emoji" | "seção" | "texto" | "padrão";
+  /** Erros BLOQUEANTES de importação (horário inválido, data inválida…).
+   *  Jogo selecionado com erro não publica — nem com o checkbox de revisão. */
+  parseErrors?: string[];
+  /** Tags `#esporte` não reconhecidas no texto (ex.: "#padel"). O esporte
+   *  cai na detecção comum, mas o aviso é visível e contado no checklist. */
+  unknownSportTags?: string[];
+}
+
+/** Linha do texto colado que não virou jogo (ou que trouxe um problema),
+ *  com o motivo — nada some em silêncio na importação. */
+export interface IgnoredImportLine {
+  line: string;
+  reason: string;
+}
+
+export interface ParseScheduleResult {
+  games: ParsedGame[];
+  ignoredLines: IgnoredImportLine[];
 }
 
 const PLACEHOLDER = `Cole aqui a programação do dia...
@@ -163,6 +181,22 @@ export function parseSportTag(line: string): SportType | null {
   return null;
 }
 
+/** Tags `#algo` da linha que NÃO são um esporte conhecido (com o `#`). */
+export function extractUnknownSportTags(line: string): string[] {
+  SPORT_TAG_RE.lastIndex = 0;
+  const unknown: string[] = [];
+  const seen = new Set<string>();
+  let m: RegExpExecArray | null;
+  while ((m = SPORT_TAG_RE.exec(line))) {
+    const slug = normalizeTagSlug(m[1]);
+    if (!SPORT_TAG_MAP[slug] && !seen.has(slug)) {
+      seen.add(slug);
+      unknown.push(`#${m[1]}`);
+    }
+  }
+  return unknown;
+}
+
 /** Remove every `#tag` (and the separator that precedes it) from a line. */
 export function stripSportTags(line: string): string {
   return line
@@ -235,10 +269,68 @@ function isCompetitionLine(line: string): boolean {
   return COMP_LINE_RE.test(line);
 }
 
+/** Horário válido de jogo: HH:MM entre 00:00 e 23:59. "00:00" explícito é
+ *  válido (fim do dia esportivo); ausência/invalidade NÃO viram 00:00. */
+export function isValidGameTime(time: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(time ?? "");
+}
+
+const CLOCK_EMOJI_RE = /[⏰🕐🕑🕒🕓🕔🕕🕖🕗🕘🕙🕚🕛]/;
+
+/**
+ * Extrai o horário de uma linha. Distingue três casos que antes colapsavam
+ * em "00:00": horário válido, horário AUSENTE (game_time "") e horário
+ * INVÁLIDO no texto (ex.: 25h70, 19h60, 9h5 após ⏰) — este último volta
+ * como timeError bloqueante, nunca como um horário inventado.
+ */
+export function extractGameTime(
+  line: string,
+  opts: { allowShort?: boolean } = {},
+): { game_time: string; timeError: string | null; found: boolean } {
+  const full = line.match(/(\d{1,2})[hH:](\d{2})/);
+  if (full) {
+    const h = Number(full[1]);
+    const min = Number(full[2]);
+    if (h <= 23 && min <= 59) {
+      return { game_time: `${full[1].padStart(2, "0")}:${full[2]}`, timeError: null, found: true };
+    }
+    return {
+      game_time: "",
+      timeError: `Horário inválido no texto: "${full[0]}" — corrija o horário para publicar`,
+      found: true,
+    };
+  }
+  // "⏰ 9h5" / "⏰ 19:5": parece horário, mas está malformado.
+  if (CLOCK_EMOJI_RE.test(line)) {
+    const malformed = line.match(/(\d{1,2})[hH:](\d)\b/);
+    if (malformed) {
+      return {
+        game_time: "",
+        timeError: `Horário inválido no texto: "${malformed[0]}" — corrija o horário para publicar`,
+        found: true,
+      };
+    }
+  }
+  if (opts.allowShort !== false) {
+    const short = line.match(/(\d{1,2})[hH]\b/);
+    if (short) {
+      const h = Number(short[1]);
+      if (h <= 23) {
+        return { game_time: `${short[1].padStart(2, "0")}:00`, timeError: null, found: true };
+      }
+      return {
+        game_time: "",
+        timeError: `Horário inválido no texto: "${short[0]}" — corrija o horário para publicar`,
+        found: true,
+      };
+    }
+  }
+  return { game_time: "", timeError: null, found: false };
+}
+
 function parseCompAndTime(compLine: string) {
   let competition = "";
   let competition_detail = "";
-  let game_time = "00:00";
 
   const cleaned = compLine.replace(/[🏆🎾🏎🏎️🥊🏀🏐🏒⚾🏉🏄🚴⛳🏊🏃🤸🤾🎮🥅🏈🏓🏖️🏍️🥋🛹🏅🧗🏸🤼🐎🚣🛶⛵🤺🏹🏋️]/g, "");
   const beforeSlash = cleaned.split("/")[0].trim();
@@ -250,19 +342,13 @@ function parseCompAndTime(compLine: string) {
   } else {
     competition = beforeSlash;
   }
-  competition = competition.replace(/[⏰🕐🕑🕒🕓🕔🕕🕖🕗🕘🕙🕚🕛📺]/g, "").trim();
+  competition = competition.replace(/[⏰🕐🕑🕒🕓🕔🕕🕖🕗🕙🕚🕛📺]/g, "").trim();
 
-  const timeMatch = compLine.match(/(?:[⏰🕐🕑🕒🕓🕔🕕🕖🕗🕘🕙🕚🕛]\s*)?(\d{1,2})[hH:](\d{2})/);
-  if (timeMatch) {
-    game_time = `${timeMatch[1].padStart(2, "0")}:${timeMatch[2]}`;
-  } else {
-    const timeMatchShort = compLine.match(/(?:[⏰🕐🕑🕒🕓🕔🕕🕖🕗🕘🕙🕚🕛]\s*)?(\d{1,2})[hH]\b/);
-    if (timeMatchShort) {
-      game_time = `${timeMatchShort[1].padStart(2, "0")}:00`;
-    }
-  }
+  const { game_time, timeError, found } = extractGameTime(compLine);
+  // "🏆 Liga 19h00" (sem barra): o horário não fica no nome da competição.
+  if (found) competition = competition.replace(/\s*\d{1,2}[hH:]\d{2}\s*$/, "").trim();
 
-  return { competition, competition_detail, game_time };
+  return { competition, competition_detail, game_time, timeError };
 }
 
 /** Strip markdown bold, residual emojis, surrogates, double spaces */
@@ -376,14 +462,19 @@ function collectMetadata(lines: string[], startIdx: number): {
   channels: string[];
   sport_type: SportType | null;
   tag_sport: SportType | null;
+  unknown_sport_tags: string[];
+  time_error: string | null;
   linesConsumed: number;
 } {
   let competition = "";
   let competition_detail = "";
-  let game_time = "00:00";
+  // Sem horário no texto = "" (erro bloqueante na prévia), nunca "00:00".
+  let game_time = "";
   let channels: string[] = [];
   let sport_type: SportType | null = null;
   let tag_sport: SportType | null = null;
+  const unknown_sport_tags: string[] = [];
+  let time_error: string | null = null;
   let consumed = 0;
 
   let j = startIdx;
@@ -392,21 +483,33 @@ function collectMetadata(lines: string[], startIdx: number): {
     // not a metadata line for the current game.
     if (detectSectionHeaderSport(lines[j])) break;
     // Tag explícita `#esporte` tem prioridade máxima e é removida do texto.
+    // Tag desconhecida também sai do texto, mas fica registrada para o
+    // aviso visível na prévia (não cai em futebol em silêncio).
     const tagged = parseSportTag(lines[j]);
     if (tagged) tag_sport = tagged;
-    const ml = tagged ? stripSportTags(lines[j]) : lines[j];
+    const lineUnknownTags = extractUnknownSportTags(lines[j]);
+    for (const t of lineUnknownTags) {
+      if (!unknown_sport_tags.includes(t)) unknown_sport_tags.push(t);
+    }
+    const ml = tagged || lineUnknownTags.length ? stripSportTags(lines[j]) : lines[j];
 
     // 🏆 or sport emoji → competition line
     if (/^(?:🏆|🎾|🏎️|🏎|🥊|🏀|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋)/.test(ml)) {
       sport_type = detectSportFromEmoji(ml);
 
       const cleaned = ml.replace(/^(?:🏆|🎾|🏎️|🏎|🥊|🏀|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋)\s*/, "").trim();
-      // Check if this line also has time (old format: 🏆 Comp / ⏰ 19h00)
-      if (/(?:⏰|🕐|🕑|🕒|🕓|🕔|🕕|🕖|🕗|🕘|🕙|🕚|🕛)/.test(ml)) {
+      // Check if this line also has time (old format: 🏆 Comp / ⏰ 19h00).
+      // Sem o emoji de relógio, só aceita HHhMM/HH:MM completo (não "24h"
+      // de "24h de Le Mans" como horário curto).
+      const compTime = extractGameTime(ml, { allowShort: CLOCK_EMOJI_RE.test(ml) });
+      if (CLOCK_EMOJI_RE.test(ml) || compTime.found) {
         const parsed = parseCompAndTime(ml);
         competition = parsed.competition;
         competition_detail = parsed.competition_detail;
-        game_time = parsed.game_time;
+        if (compTime.found) {
+          game_time = compTime.game_time;
+          time_error = compTime.timeError;
+        }
       } else {
         // Competition only — may have detail in parentheses
         const detailMatch = cleaned.match(/\(([^)]+)\)/);
@@ -429,15 +532,13 @@ function collectMetadata(lines: string[], startIdx: number): {
     }
     // ⏰ or clock emoji → time
     else if (/^(?:⏰|🕐|🕑|🕒|🕓|🕔|🕕|🕖|🕗|🕘|🕙|🕚|🕛)/.test(ml)) {
-      const timeMatch = ml.match(/(\d{1,2})[hH:](\d{2})/);
-      if (timeMatch) {
-        game_time = `${timeMatch[1].padStart(2, "0")}:${timeMatch[2]}`;
-      } else {
-        const timeMatchShort = ml.match(/(\d{1,2})[hH]\b/);
-        if (timeMatchShort) {
-          game_time = `${timeMatchShort[1].padStart(2, "0")}:00`;
-        }
+      const t = extractGameTime(ml);
+      if (t.found) {
+        game_time = t.game_time;
+        time_error = t.timeError;
       }
+      // Linha de relógio sem horário legível (ex.: "⏰ a definir"):
+      // game_time segue "" → erro bloqueante "sem horário" na prévia.
     }
     // 📺 → channels
     else if (/^📺/.test(ml)) {
@@ -449,7 +550,7 @@ function collectMetadata(lines: string[], startIdx: number): {
     j++;
   }
 
-  return { competition, competition_detail, game_time, channels, sport_type, tag_sport, linesConsumed: consumed };
+  return { competition, competition_detail, game_time, channels, sport_type, tag_sport, unknown_sport_tags, time_error, linesConsumed: consumed };
 }
 
 // ============================================================
@@ -464,7 +565,7 @@ function collectMetadata(lines: string[], startIdx: number): {
 const EM_DASH_SPLIT_RE = /\s+[—–]\s+/;
 const EM_DASH_TEST_RE = /\s+[—–]\s+/;
 const SECTION_DATE_RE = /\((\d{1,2})\/(\d{1,2})\)/;
-const TIME_TOKEN_RE = /^(\d{1,2})[h:](\d{2})$/;
+const TIME_TOKEN_RE = /^(\d{1,2})[h:](\d{1,2})$/;
 const TIME_ANYWHERE_RE = /\b(\d{1,2})[h:](\d{2})\b/;
 
 const KNOWN_SUBSECTIONS_RE =
@@ -488,8 +589,13 @@ function normalizeSportEmoji(e: string): string {
 }
 
 export function preprocessInlineFormatC(text: string): string {
+  return preprocessInlineFormatCInternal(text).text;
+}
+
+function preprocessInlineFormatCInternal(text: string): { text: string; ignoredLines: IgnoredImportLine[] } {
   const rawLines = text.split("\n");
   const out: string[] = [];
+  const ignoredLines: IgnoredImportLine[] = [];
 
   let currentSportEmoji = "🏆";
   let currentCompetition = "";
@@ -521,9 +627,15 @@ export function preprocessInlineFormatC(text: string): string {
       continue;
     }
 
-    // Strip dividers and WhatsApp footer noise
-    if (/^[-—–=*_]{3,}$/.test(line)) continue;
-    if (/^📞/.test(line)) continue;
+    // Strip dividers and WhatsApp footer noise — registrados, não silenciosos
+    if (/^[-—–=*_]{3,}$/.test(line)) {
+      ignoredLines.push({ line, reason: "Linha divisória descartada" });
+      continue;
+    }
+    if (/^📞/.test(line)) {
+      ignoredLines.push({ line, reason: "Rodapé/contato (📞) descartado — não é um jogo" });
+      continue;
+    }
 
     // Section header with leading sport emoji (may carry a date in parens)
     // e.g. "🏀 Basquete — Jogos do Dia (09/05)" or "🥊 Combate"
@@ -616,6 +728,18 @@ export function preprocessInlineFormatC(text: string): string {
         continue;
       }
 
+      // Confronto com travessão e SEM horário (ex.: "A x B — ESPN"): vira
+      // jogo sem horário (erro bloqueante na prévia), em vez de sumir como
+      // se fosse cabeçalho de competição.
+      if (!TIME_ANYWHERE_RE.test(line) && /\sx\s/i.test(parts[0])) {
+        out.push(parts[0]);
+        out.push(currentCompetition ? `${currentSportEmoji} ${currentCompetition}` : currentSportEmoji);
+        if (parts.length >= 2) out.push(`📺 ${parts[parts.length - 1]}`);
+        out.push("");
+        producedAnyGame = true;
+        continue;
+      }
+
       // Em-dash line with no time → competition / event header with detail
       // e.g. "PGA Tour — Terceira Rodada"
       // BUT: when the next line is a metadata line (🏎️ MotoGP / ⏰ 07h50),
@@ -652,8 +776,11 @@ export function preprocessInlineFormatC(text: string): string {
   }
 
   // If no Format C games were produced, return the original text unchanged
-  // so we don't risk breaking pure Format A inputs.
-  return producedAnyGame ? out.join("\n") : text;
+  // so we don't risk breaking pure Format A inputs (e as linhas "ignoradas"
+  // do pré-processamento não valem: o parser principal relê o texto todo).
+  return producedAnyGame
+    ? { text: out.join("\n"), ignoredLines }
+    : { text, ignoredLines: [] };
 }
 
 /**
@@ -696,19 +823,83 @@ export function explodeSingleLineEvents(text: string): string {
   return out.join("\n");
 }
 
+/**
+ * Resolve um dia/mês do texto ("02/01") para uma data real, ancorado na
+ * data selecionada (referência): escolhe o ano (anterior/atual/seguinte)
+ * cuja data fica mais perto da referência — é o que faz "02/01" colado no
+ * fim de dezembro cair no ano seguinte, e "30/12" colado no início de
+ * janeiro cair no ano anterior. Data impossível (31/02, 31/04…) NÃO rola
+ * para o mês seguinte: volta erro bloqueante. Ano explícito no texto
+ * (02/01/2027) é respeitado como está.
+ */
+export function resolveScheduleDate(
+  day: number,
+  month: number,
+  referenceDate: string,
+  explicitYear?: number,
+): { date: string | null; error: string | null } {
+  const label = `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}${explicitYear ? `/${explicitYear}` : ""}`;
+  const invalid = {
+    date: null,
+    error: `Data inválida no texto: ${label} — corrija a data para publicar`,
+  };
+  if (!Number.isInteger(day) || !Number.isInteger(month) || month < 1 || month > 12 || day < 1 || day > 31) {
+    return invalid;
+  }
+  const daysInMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const fmt = (y: number) =>
+    `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+  if (explicitYear) {
+    return day <= daysInMonth(explicitYear, month) ? { date: fmt(explicitYear), error: null } : invalid;
+  }
+
+  const refMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(referenceDate ?? "");
+  const ref = refMatch
+    ? Date.UTC(Number(refMatch[1]), Number(refMatch[2]) - 1, Number(refMatch[3]))
+    : Date.now();
+  const refYear = new Date(ref).getUTCFullYear();
+
+  let best: { date: string; diff: number } | null = null;
+  for (const year of [refYear - 1, refYear, refYear + 1]) {
+    if (day > daysInMonth(year, month)) continue;
+    const diff = Math.abs(Date.UTC(year, month - 1, day) - ref);
+    if (!best || diff < best.diff) best = { date: fmt(year), diff };
+  }
+  return best ? { date: best.date, error: null } : invalid;
+}
+
+/** Data YYYY-MM-DD real (não 2026-02-31)? */
+export function isValidDateString(dateStr: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr ?? "");
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate();
+}
+
 export function parseScheduleText(
   text: string,
   fallbackDate: string,
 ): ParsedGame[] {
+  return parseScheduleTextDetailed(text, fallbackDate).games;
+}
+
+/** Igual ao parseScheduleText, mas também devolve cada linha descartada
+ *  com o motivo, para a prévia mostrar o que não virou jogo. */
+export function parseScheduleTextDetailed(
+  text: string,
+  fallbackDate: string,
+): ParseScheduleResult {
   // Normalize Unicode to avoid invisible chars (NBSP, ZWJ, BOM) breaking regex boundaries
   const normalized = text
     .normalize("NFKC")
     .replace(/[\u00A0\u200B-\u200D\uFEFF]/g, " ");
   const exploded = explodeSingleLineEvents(normalized);
-  const preprocessed = preprocessInlineFormatC(exploded);
+  const { text: preprocessed, ignoredLines } = preprocessInlineFormatCInternal(exploded);
   const lines = preprocessed.split("\n").map((l) => l.trim()).filter(Boolean);
   const games: ParsedGame[] = [];
   let currentDate = fallbackDate;
+  let currentDateError: string | null = null;
   let currentSectionSport: SportType | null = null;
 
   let i = 0;
@@ -716,25 +907,44 @@ export function parseScheduleText(
     const line = lines[i];
 
     // Date detection
-    const dateMatch = line.match(/(?:📅|📺|🗓|🗓️|\*\*Dia|Dia)\s*\**\s*(?:Dia\s*)?\**\s*(\d{1,2})\/(\d{1,2})/i);
+    const dateMatch = line.match(/(?:📅|📺|🗓|🗓️|\*\*Dia|Dia)\s*\**\s*(?:Dia\s*)?\**\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/i);
     if (dateMatch) {
-      const day = dateMatch[1].padStart(2, "0");
-      const month = dateMatch[2].padStart(2, "0");
-      const year = new Date().getFullYear();
-      currentDate = `${year}-${month}-${day}`;
+      const explicitYear = dateMatch[3]
+        ? Number(dateMatch[3]) < 100 ? 2000 + Number(dateMatch[3]) : Number(dateMatch[3])
+        : undefined;
+      const resolved = resolveScheduleDate(Number(dateMatch[1]), Number(dateMatch[2]), fallbackDate, explicitYear);
+      if (resolved.date) {
+        currentDate = resolved.date;
+        currentDateError = null;
+      } else {
+        // Data impossível: os jogos abaixo nascem bloqueados (e a linha
+        // aparece na lista de problemas), em vez de rolarem em silêncio
+        // para outra data. A data de destino só serve de exibição.
+        currentDate = fallbackDate;
+        currentDateError = resolved.error;
+        ignoredLines.push({ line, reason: `${resolved.error} — os jogos abaixo ficam bloqueados até corrigir` });
+      }
       i++;
       continue;
     }
 
     // Date detection for "SEXTA 27/03" style headers
-    const headerDateMatch = line.match(/(\d{1,2})\/(\d{1,2})$/);
+    const headerDateMatch = line.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
     if (headerDateMatch && !isMetadataLine(line) && !/\sx\s/i.test(line)) {
       const nextLine = i + 1 < lines.length ? lines[i + 1] : "";
       if (!isMetadataLine(nextLine)) {
-        const day = headerDateMatch[1].padStart(2, "0");
-        const month = headerDateMatch[2].padStart(2, "0");
-        const year = new Date().getFullYear();
-        currentDate = `${year}-${month}-${day}`;
+        const explicitYear = headerDateMatch[3]
+          ? Number(headerDateMatch[3]) < 100 ? 2000 + Number(headerDateMatch[3]) : Number(headerDateMatch[3])
+          : undefined;
+        const resolved = resolveScheduleDate(Number(headerDateMatch[1]), Number(headerDateMatch[2]), fallbackDate, explicitYear);
+        if (resolved.date) {
+          currentDate = resolved.date;
+          currentDateError = null;
+        } else {
+          currentDate = fallbackDate;
+          currentDateError = resolved.error;
+          ignoredLines.push({ line, reason: `${resolved.error} — os jogos abaixo ficam bloqueados até corrigir` });
+        }
         i++;
         continue;
       }
@@ -762,6 +972,7 @@ export function parseScheduleText(
     // e.g. "Nenhum jogo identificado na imagem.", "Nenhum evento identificado",
     // "Sem jogos hoje", "Nenhuma partida identificada", etc.
     if (/^(?:nenhum[ao]?\s+\S+\s+identificad[ao]|sem\s+jogos?|sem\s+partidas?|sem\s+eventos?|nada\s+identificad[ao])/i.test(line)) {
+      ignoredLines.push({ line, reason: "Linha de \"nenhum jogo identificado\" descartada" });
       i++;
       continue;
     }
@@ -778,8 +989,10 @@ export function parseScheduleText(
       let is_womens = false;
 
       // Tag `#esporte` pode vir no título também — captura e remove.
+      // Tag desconhecida sai do título, mas fica registrada p/ o aviso.
       const titleTag = parseSportTag(line);
-      const titleLine = titleTag ? stripSportTags(line) : line;
+      const titleUnknownTags = extractUnknownSportTags(line);
+      const titleLine = titleTag || titleUnknownTags.length ? stripSportTags(line) : line;
 
       if (/\sx\s/i.test(titleLine)) {
         const teamParts = titleLine.split(/\sx\s/i).map((t) => t.trim());
@@ -797,12 +1010,17 @@ export function parseScheduleText(
       // For old format compatibility: if no metadata lines consumed but nextLine is comp line
       if (meta.linesConsumed === 0 && isCompetitionLine(nextLine)) {
         const nextTag = parseSportTag(nextLine);
-        const nextClean = nextTag ? stripSportTags(nextLine) : nextLine;
+        const nextUnknownTags = extractUnknownSportTags(nextLine);
+        const nextClean = nextTag || nextUnknownTags.length ? stripSportTags(nextLine) : nextLine;
         if (nextTag) meta.tag_sport = nextTag;
+        for (const t of nextUnknownTags) {
+          if (!meta.unknown_sport_tags.includes(t)) meta.unknown_sport_tags.push(t);
+        }
         const parsed = parseCompAndTime(nextClean);
         meta.competition = parsed.competition;
         meta.competition_detail = parsed.competition_detail;
         meta.game_time = parsed.game_time;
+        meta.time_error = parsed.timeError;
         meta.sport_type = detectSportFromEmoji(nextClean);
         meta.linesConsumed = 1;
         // Check channel line
@@ -816,10 +1034,12 @@ export function parseScheduleText(
 
       // Rede de segurança: título no formato compacto "Atletismo / 13h00" ou
       // "Evento - 13h00" — extrai o horário do título e o remove do nome.
-      if (meta.game_time === "00:00") {
+      if (!meta.game_time && !meta.time_error) {
         const inlineTime = home_team.match(/[\/\-–—\s]\s*(\d{1,2})[hH:](\d{2})\s*$/);
         if (inlineTime) {
-          meta.game_time = `${inlineTime[1].padStart(2, "0")}:${inlineTime[2]}`;
+          const t = extractGameTime(inlineTime[0]);
+          meta.game_time = t.game_time;
+          meta.time_error = t.timeError;
           home_team = home_team.slice(0, inlineTime.index).replace(/[\s\/\-–—]+$/, "").trim();
         }
       }
@@ -864,6 +1084,11 @@ export function parseScheduleText(
       // (gameUtils), não mudando a data aqui.
       const gameDate = currentDate;
 
+      const parseErrors: string[] = [];
+      if (meta.time_error) parseErrors.push(meta.time_error);
+      if (currentDateError) parseErrors.push(currentDateError);
+      const unknownSportTags = [...new Set([...titleUnknownTags, ...meta.unknown_sport_tags])];
+
       games.push(cleanupGame({
         home_team, away_team,
         competition: meta.competition,
@@ -873,16 +1098,28 @@ export function parseScheduleText(
         is_womens, date: gameDate, selected: true,
         sport_type: finalSport,
         sportSource,
+        ...(parseErrors.length ? { parseErrors } : {}),
+        ...(unknownSportTags.length ? { unknownSportTags } : {}),
       }));
 
       i += 1 + meta.linesConsumed;
       continue;
     }
 
+    // Nada some em silêncio: linha que não virou jogo/data/seção é
+    // reportada na prévia com o motivo.
+    ignoredLines.push({
+      line,
+      reason: isMetadataLine(line)
+        ? "Linha de competição/horário/canal sem jogo correspondente acima — ignorada"
+        : /\sx\s/i.test(line)
+          ? "Confronto sem linhas de competição/horário/canal abaixo — não virou jogo"
+          : "Linha não reconhecida como jogo, data ou seção — ignorada",
+    });
     i++;
   }
 
-  return games;
+  return { games, ignoredLines };
 }
 
 function formatDatePt(dateStr: string): string {
@@ -899,6 +1136,8 @@ export interface PreviewRow {
   /** Effective (sports-day) start instant as "DD/MM HH:mm" — D+1 for dawn games. */
   effectiveLabel: string;
   isDawn: boolean;
+  /** Erro bloqueante (sem horário, horário/data inválidos) ou null. */
+  error: string | null;
 }
 
 /**
@@ -913,8 +1152,9 @@ export function buildPreviewRows(games: ParsedGame[]): PreviewRow[] {
     teams: g.away_team ? `${g.home_team} x ${g.away_team}` : g.home_team,
     date: g.date,
     gameTime: g.game_time || "—",
-    effectiveLabel: g.game_time ? formatEffectiveGameDateTime(g.date, g.game_time) : "—",
-    isDawn: !!g.game_time && isDawnGame(g.game_time),
+    effectiveLabel: isValidGameTime(g.game_time) ? formatEffectiveGameDateTime(g.date, g.game_time) : "—",
+    isDawn: g.game_time === "00:00",
+    error: getBlockingErrors(g)[0] ?? null,
   }));
 }
 
@@ -929,14 +1169,38 @@ export type WarningCtx = {
 
 export type GameWarning = { code: string; label: string; level: "warn" | "error" | "info"; channels?: string[] };
 
+/**
+ * Erros BLOQUEANTES do jogo: enquanto houver um, o jogo selecionado não
+ * publica (o checkbox "revisei os alertas" não libera erro). Corrigir o
+ * campo, desmarcar ou remover o jogo destrava.
+ */
+export function getBlockingErrors(game: ParsedGame): string[] {
+  const errors: string[] = [...(game.parseErrors ?? [])];
+  const hasTimeError = errors.some((e) => /horário/i.test(e));
+  if (!game.game_time && !hasTimeError) {
+    errors.push("Sem horário — informe o horário para publicar");
+  } else if (game.game_time && !isValidGameTime(game.game_time) && !hasTimeError) {
+    errors.push(`Horário inválido: "${game.game_time}" — corrija o horário para publicar`);
+  }
+  if (!isValidDateString(game.date) && !errors.some((e) => /data/i.test(e))) {
+    errors.push(`Data inválida: "${game.date}" — corrija a data para publicar`);
+  }
+  return errors;
+}
+
 /** Get validation warnings for a parsed game */
-function getGameWarnings(game: ParsedGame, ctx: WarningCtx = {}): GameWarning[] {
+export function getGameWarnings(game: ParsedGame, ctx: WarningCtx = {}): GameWarning[] {
   const warnings: GameWarning[] = [];
   const sport = game.sport_type || detectSportType(game.competition, `${game.home_team} ${game.away_team}`);
 
-  if (!game.game_time) {
-    warnings.push({ code: "no-time", label: "Sem horário", level: "error" });
-  } else if (isDawnGame(game.game_time)) {
+  for (const label of getBlockingErrors(game)) {
+    warnings.push({
+      code: /data/i.test(label) ? "invalid-date" : /inválido/i.test(label) ? "invalid-time" : "no-time",
+      label,
+      level: "error",
+    });
+  }
+  if (isValidGameTime(game.game_time) && isDawnGame(game.game_time)) {
     // Dia esportivo: a madrugada vale o fim do dia da programação.
     const effDate = getEffectiveGameDate(game.date, game.game_time);
     const [, m, d] = effDate.split("-");
@@ -971,6 +1235,14 @@ function getGameWarnings(game: ParsedGame, ctx: WarningCtx = {}): GameWarning[] 
 
   if (game.sportSource === "texto" || game.sportSource === "padrão") {
     warnings.push({ code: "sport", label: `Esporte suspeito (${SPORT_LABEL[sport] ?? sport})`, level: "warn" });
+  }
+
+  if (game.unknownSportTags?.length) {
+    warnings.push({
+      code: "unknown-sport-tag",
+      label: `Tag de esporte desconhecida: ${game.unknownSportTags.join(", ")} — ficou como ${SPORT_LABEL[sport] ?? sport}, confira o esporte`,
+      level: "warn",
+    });
   }
 
   if (game.away_team && isNonAdversarial(sport)) {
@@ -1053,6 +1325,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
   const selectedDate = controlledDate ?? internalDate;
   const setSelectedDate = onSelectedDateChange ?? setInternalDate;
   const [parsed, setParsed] = useState<ParsedGame[]>([]);
+  const [ignoredLines, setIgnoredLines] = useState<IgnoredImportLine[]>([]);
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [scheduleMidnight, setScheduleMidnight] = useState(false);
   const [readingImage, setReadingImage] = useState(false);
@@ -1101,6 +1374,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
       if (draft.selectedDate) setSelectedDate(draft.selectedDate);
       setScheduleMidnight(Boolean(draft.scheduleMidnight));
       setParsed([]);
+      setIgnoredLines([]);
       setDraftAvailable(false);
       toast.success("Rascunho restaurado");
     } catch {
@@ -1119,9 +1393,14 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
       toast.error("Cole o texto da programação primeiro");
       return;
     }
-    const games = parseScheduleText(text, selectedDate);
+    const { games, ignoredLines: dropped } = parseScheduleTextDetailed(text, selectedDate);
+    setIgnoredLines(dropped);
     if (games.length === 0) {
-      toast.error("Nenhum jogo detectado. Verifique o formato do texto.");
+      toast.error(
+        dropped.length
+          ? `Nenhum jogo detectado — ${dropped.length} linha(s) não aproveitada(s), veja os motivos abaixo.`
+          : "Nenhum jogo detectado. Verifique o formato do texto.",
+      );
       return;
     }
 
@@ -1152,6 +1431,17 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
     });
 
     setParsed(markedGames);
+    const blockingCount = markedGames.filter((g) => g.selected && getBlockingErrors(g).length > 0).length;
+    const unknownTagCount = markedGames.filter((g) => g.unknownSportTags?.length).length;
+    if (blockingCount > 0) {
+      toast.error(`${blockingCount} jogo(s) com erro bloqueante (horário/data) — corrija, desmarque ou remova para publicar`);
+    }
+    if (unknownTagCount > 0) {
+      toast.warning(`${unknownTagCount} jogo(s) com tag de esporte desconhecida — confira o esporte na prévia`);
+    }
+    if (dropped.length > 0) {
+      toast.warning(`${dropped.length} linha(s) do texto não viraram jogo — motivos na prévia`);
+    }
     if (internalDupCount > 0) {
       toast.warning(
         `${internalDupCount} duplicata(s) interna(s) no texto — desmarcadas para evitar erro`
@@ -1160,7 +1450,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
     if (dbDupCount > 0) {
       toast.warning(`${dbDupCount} jogo(s) já existente(s) — desmarcados automaticamente`);
     }
-    if (internalDupCount === 0 && dbDupCount === 0) {
+    if (internalDupCount === 0 && dbDupCount === 0 && blockingCount === 0 && unknownTagCount === 0 && dropped.length === 0) {
       toast.success(`${games.length} jogo(s) detectado(s)!`);
     }
     setTimeout(() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
@@ -1299,12 +1589,15 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
   // Live preview — debounced parse to show the detected games (with their
   // effective date/time) as the user types/pastes, BEFORE "Processar"
   const [livePreviewRows, setLivePreviewRows] = useState<PreviewRow[]>([]);
+  const [liveIgnoredCount, setLiveIgnoredCount] = useState(0);
   useEffect(() => {
-    if (!text.trim()) { setLivePreviewRows([]); return; }
+    if (!text.trim()) { setLivePreviewRows([]); setLiveIgnoredCount(0); return; }
     const t = setTimeout(() => {
       try {
-        setLivePreviewRows(buildPreviewRows(parseScheduleText(text, selectedDate)));
-      } catch { setLivePreviewRows([]); }
+        const detailed = parseScheduleTextDetailed(text, selectedDate);
+        setLivePreviewRows(buildPreviewRows(detailed.games));
+        setLiveIgnoredCount(detailed.ignoredLines.length);
+      } catch { setLivePreviewRows([]); setLiveIgnoredCount(0); }
     }, 400);
     return () => clearTimeout(t);
   }, [text, selectedDate]);
@@ -1336,7 +1629,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
   };
 
   const buildInsertPayload = (selected: ParsedGame[]) => {
-    return selected.map(({ selected: _, sport_type: parsedSport, ...g }) => {
+    return selected.map(({ selected: _, sport_type: parsedSport, sportSource: _src, parseErrors: _errs, unknownSportTags: _tags, ...g }) => {
       let publishAt: string | null = null;
       let active = true;
 
@@ -1375,12 +1668,18 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
   const [midnightConfirmOpen, setMidnightConfirmOpen] = useState(false);
   const [pendingPublishAction, setPendingPublishAction] = useState<"publish" | "republish" | null>(null);
 
-  const midnightGamesCount = parsed.filter((g) => g.selected && isDawnGame(g.game_time)).length;
+  const midnightGamesCount = parsed.filter((g) => g.selected && g.game_time === "00:00").length;
+  /** Jogos selecionados com erro bloqueante: publicação travada até corrigir/desmarcar/remover. */
+  const blockingSelectedCount = parsed.filter((g) => g.selected && getBlockingErrors(g).length > 0).length;
 
   const executePublish = async () => {
     const selected = parsed.filter((g) => g.selected);
     if (selected.length === 0) {
       toast.error("Selecione pelo menos um jogo");
+      return;
+    }
+    if (blockingSelectedCount > 0) {
+      toast.error(`${blockingSelectedCount} jogo(s) selecionado(s) com erro bloqueante (horário/data) — corrija, desmarque ou remova antes de publicar`);
       return;
     }
 
@@ -1443,6 +1742,10 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
       toast.error("Selecione pelo menos um jogo");
       return;
     }
+    if (blockingSelectedCount > 0) {
+      toast.error(`${blockingSelectedCount} jogo(s) selecionado(s) com erro bloqueante (horário/data) — corrija, desmarque ou remova antes de publicar`);
+      return;
+    }
     if (midnightGamesCount > 0) {
       setPendingPublishAction("publish");
       setMidnightConfirmOpen(true);
@@ -1454,6 +1757,10 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
   const executeRepublish = async () => {
     const selected = parsed.filter((g) => g.selected);
     if (selected.length === 0) return;
+    if (blockingSelectedCount > 0) {
+      toast.error(`${blockingSelectedCount} jogo(s) selecionado(s) com erro bloqueante (horário/data) — corrija, desmarque ou remova antes de republicar`);
+      return;
+    }
     try {
       const dates = [...new Set(selected.map((g) => g.date))];
       for (const d of dates) {
@@ -1487,6 +1794,10 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
     if (insertGames.isPending || deleteByDate.isPending) return; // anti double-click guard
     const selected = parsed.filter((g) => g.selected);
     if (selected.length === 0) return;
+    if (blockingSelectedCount > 0) {
+      toast.error(`${blockingSelectedCount} jogo(s) selecionado(s) com erro bloqueante (horário/data) — corrija, desmarque ou remova antes de republicar`);
+      return;
+    }
     if (midnightGamesCount > 0) {
       setPendingPublishAction("republish");
       setMidnightConfirmOpen(true);
@@ -1504,7 +1815,23 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
   };
 
   const updateGame = (idx: number, updates: Partial<ParsedGame>) => {
-    setParsed((prev) => prev.map((g, i) => (i === idx ? { ...g, ...updates } : g)));
+    setParsed((prev) =>
+      prev.map((g, i) => {
+        if (i !== idx) return g;
+        const next: ParsedGame = { ...g, ...updates };
+        // Corrigiu o horário/data no card → o erro bloqueante daquele campo sai.
+        if (updates.game_time !== undefined && isValidGameTime(updates.game_time)) {
+          next.parseErrors = (next.parseErrors ?? []).filter((e) => !/horário/i.test(e));
+        }
+        if (updates.date !== undefined && isValidDateString(updates.date)) {
+          next.parseErrors = (next.parseErrors ?? []).filter((e) => !/data/i.test(e));
+        }
+        if (next.parseErrors && next.parseErrors.length === 0) delete next.parseErrors;
+        // Escolheu o esporte na mão → o aviso de tag desconhecida sai.
+        if (updates.sport_type !== undefined) delete next.unknownSportTags;
+        return next;
+      }),
+    );
   };
 
   const removeGame = (idx: number) => {
@@ -1569,6 +1896,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
     [warningsByIdx, parsed],
   );
   const totalWarnings = selectedWarnings.length;
+  const ackWarningsCount = selectedWarnings.filter((w) => w.level === "warn").length;
   const warningSummary = useMemo(() => {
     const m = new Map<string, { code: string; label: string; count: number; level: GameWarning["level"] }>();
     for (const w of selectedWarnings) {
@@ -1633,6 +1961,23 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
   const republishRemovalCount = useMemo(
     () => parsed.filter((g) => existingKeys.has(gameKey(g))).length,
     [parsed, existingKeys],
+  );
+
+  /** Linhas do texto que não viraram jogo (ou com problema), com motivo. */
+  const ignoredLinesPanel = ignoredLines.length > 0 && (
+    <details className="rounded-xl border border-amber-500/25 bg-amber-500/[0.05] p-3" aria-label="Linhas não aproveitadas">
+      <summary className="cursor-pointer text-[11px] font-bold text-amber-300">
+        ⚠️ {ignoredLines.length} linha{ignoredLines.length !== 1 ? "s" : ""} do texto não virou jogo ou trouxe problema — ver motivos
+      </summary>
+      <ul className="mt-2 space-y-1.5">
+        {ignoredLines.map((item, i) => (
+          <li key={i} className="text-[11px] leading-snug">
+            <span className="font-mono text-foreground/90 break-words">{item.line}</span>
+            <span className="text-muted-foreground"> — {item.reason}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 
   return (
@@ -1754,7 +2099,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
 
           <Textarea
             value={text}
-            onChange={(e) => { setText(e.target.value); setParsed([]); }}
+            onChange={(e) => { setText(e.target.value); setParsed([]); setIgnoredLines([]); }}
             onPaste={(e) => {
               const items = e.clipboardData?.items;
               if (!items) return;
@@ -1799,6 +2144,11 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                 </p>
                 <p className="text-[9px] text-muted-foreground">ordenado pelo horário efetivo</p>
               </div>
+              {liveIgnoredCount > 0 && (
+                <p className="text-[10px] font-semibold text-amber-400">
+                  ⚠️ {liveIgnoredCount} linha{liveIgnoredCount !== 1 ? "s" : ""} não aproveitada{liveIgnoredCount !== 1 ? "s" : ""} — motivos após Processar
+                </p>
+              )}
               <div className="max-h-56 overflow-y-auto scrollbar-none space-y-1">
                 {livePreviewRows.map((row) => (
                   <div key={row.key} className="flex items-baseline justify-between gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5">
@@ -1809,6 +2159,9 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                       {formatDatePt(row.date)} {row.gameTime}
                       {row.isDawn && (
                         <span className="text-amber-300 font-semibold"> → vale {row.effectiveLabel} 🌙</span>
+                      )}
+                      {row.error && (
+                        <span className="text-red-400 font-semibold"> ⛔ {row.error}</span>
                       )}
                     </p>
                   </div>
@@ -1830,6 +2183,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
               onClick={() => {
                 setText("");
                 setParsed([]);
+                setIgnoredLines([]);
                 setEditingIdx(null);
                 toast.info("Campos limpos");
               }}
@@ -1890,6 +2244,8 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
         </div>
       </div>
 
+      {parsed.length === 0 && ignoredLinesPanel}
+
       {/* STEP 3 — Preview (only after processing) */}
       {parsed.length > 0 && (
         <div ref={previewRef} className="glass-panel rounded-2xl overflow-hidden">
@@ -1906,10 +2262,20 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
               <Badge variant="outline" className="border-emerald-500/30 text-emerald-400 font-semibold">
                 {selectedCount} selecionados
               </Badge>
-              {totalWarnings > 0 && (
+              {blockingSelectedCount > 0 ? (
+                <Badge className="bg-red-500/15 text-red-400 border-red-500/25">
+                  <AlertTriangle className="h-2.5 w-2.5 mr-1" />
+                  {blockingSelectedCount} erro{blockingSelectedCount !== 1 ? "s" : ""} bloqueante{blockingSelectedCount !== 1 ? "s" : ""}
+                </Badge>
+              ) : totalWarnings > 0 && (
                 <Badge className="bg-amber-500/15 text-amber-400 border-amber-500/20">
                   <AlertTriangle className="h-2.5 w-2.5 mr-1" />
                   {totalWarnings} alerta{totalWarnings !== 1 ? "s" : ""}
+                </Badge>
+              )}
+              {ignoredLines.length > 0 && (
+                <Badge className="bg-amber-500/15 text-amber-400 border-amber-500/20">
+                  {ignoredLines.length} linha{ignoredLines.length !== 1 ? "s" : ""} não aproveitada{ignoredLines.length !== 1 ? "s" : ""}
                 </Badge>
               )}
               {scheduleMidnight && (
@@ -1954,6 +2320,10 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
                     <CheckCircle2 className="h-3.5 w-3.5" /> Sem pendências — pode publicar direto
                   </span>
+                ) : blockingSelectedCount > 0 ? (
+                  <span className="text-[11px] text-red-400 font-semibold">
+                    {blockingSelectedCount} erro{blockingSelectedCount !== 1 ? "s" : ""} bloqueante{blockingSelectedCount !== 1 ? "s" : ""} — publicação travada
+                  </span>
                 ) : (
                   <span className="text-[11px] text-amber-400 font-semibold">
                     {totalWarnings} alerta{totalWarnings !== 1 ? "s" : ""} em jogos selecionados — revise antes de publicar
@@ -1983,6 +2353,12 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
               {parsed.length > 0 && [...new Set(parsed.map((g) => g.date))].some((d) => d !== selectedDate) && (
                 <p className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2 text-[11px] font-semibold text-amber-300">
                   Atenção: o texto trouxe jogos de {[...new Set(parsed.map((g) => g.date))].map(formatDatePt).join(", ")} — diferente da data selecionada ({formatDatePt(selectedDate)}). Eles vão para essas datas, não para a selecionada.
+                </p>
+              )}
+              {ignoredLinesPanel}
+              {blockingSelectedCount > 0 && (
+                <p className="rounded-lg border border-red-500/30 bg-red-500/[0.07] px-3 py-2 text-[11px] font-bold text-red-300" role="alert">
+                  ⛔ {blockingSelectedCount} jogo{blockingSelectedCount !== 1 ? "s" : ""} selecionado{blockingSelectedCount !== 1 ? "s" : ""} com erro bloqueante (horário/data) — publicação travada até corrigir, desmarcar ou remover. O checkbox de revisão não libera erro.
                 </p>
               )}
               {totalWarnings > 0 && (
@@ -2030,11 +2406,14 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
           {previewMode === "publico" && (
             <div className="p-4 sm:p-5 space-y-5">
               <p className="text-[11px] text-muted-foreground">Prévia dos jogos selecionados, com canais já normalizados, na mesma aparência da aba Programação do site.</p>
+              {blockingSelectedCount > 0 && (
+                <p className="text-[11px] font-semibold text-red-400">⛔ {blockingSelectedCount} jogo{blockingSelectedCount !== 1 ? "s" : ""} com erro bloqueante fora desta prévia — corrija na aba Revisar (nada de horário inventado aqui).</p>
+              )}
               {sortedDates.map((date) => {
                 const group = gamesByDate[date];
                 const rows = group.games
                   .map((g, li) => ({ g, idx: group.indices[li] }))
-                  .filter(({ g, idx }) => g.selected && gameMatchesFilter(idx))
+                  .filter(({ g, idx }) => g.selected && gameMatchesFilter(idx) && getBlockingErrors(g).length === 0)
                   // Ordena pelo horário efetivo (dia esportivo), não pela string
                   // do horário — só o jogo das 00:00 vai por último.
                   .sort((a, b) => getGameTimestamp(a.g.date, a.g.game_time).getTime() - getGameTimestamp(b.g.date, b.g.game_time).getTime());
@@ -2077,6 +2456,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                       const globalIdx = group.indices[localIdx];
                       if (!gameMatchesFilter(globalIdx)) return null;
                       const warnings = warningsByIdx[globalIdx] ?? [];
+                      const hasError = warnings.some((w) => w.level === "error");
                       const hasBlocking = warnings.some((w) => w.level !== "info");
                       const resolvedSport = game.sport_type || detectSportType(game.competition, `${game.home_team} ${game.away_team}`);
                       const sportEmoji = SPORT_EMOJI[resolvedSport] || '⚽';
@@ -2086,7 +2466,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                           key={globalIdx}
                           className={`rounded-xl glass-panel p-3 space-y-2 transition-all duration-200 ${
                             !game.selected ? "opacity-40" : ""
-                          } ${hasBlocking ? "ring-1 ring-amber-500/30" : ""}`}
+                          } ${hasError ? "ring-1 ring-red-500/50" : hasBlocking ? "ring-1 ring-amber-500/30" : ""}`}
                         >
                           {editingIdx === globalIdx ? (
                             <EditGameForm
@@ -2305,14 +2685,27 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                         {republishRemovalCount > 0 && (
                           <p className="text-[11px] text-amber-400">Na republicação, os jogos atuais dessas datas serão substituídos pela seleção revisada.</p>
                         )}
-                        {totalWarnings > 0 ? (
-                          <div className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] p-3 space-y-2">
-                            <p className="text-[11px] font-bold text-amber-400 flex items-center gap-1">
-                              <AlertTriangle className="h-3.5 w-3.5" /> {totalWarnings} alerta{totalWarnings !== 1 ? "s" : ""} nos jogos selecionados
+                        {blockingSelectedCount > 0 && (
+                          <div className="rounded-lg border border-red-500/30 bg-red-500/[0.07] p-3 space-y-1" role="alert">
+                            <p className="text-[11px] font-bold text-red-400 flex items-center gap-1">
+                              <AlertTriangle className="h-3.5 w-3.5" /> {blockingSelectedCount} jogo{blockingSelectedCount !== 1 ? "s" : ""} com erro bloqueante — não publica
                             </p>
                             <ul className="text-[11px] text-foreground/85 space-y-0.5">
-                              {warningSummary.map((w) => (
-                                <li key={w.label}>• {w.label} <span className="text-muted-foreground">×{w.count}</span></li>
+                              {warningSummary.filter((w) => w.level === "error").map((w) => (
+                                <li key={w.code}>• {w.label} <span className="text-muted-foreground">×{w.count}</span></li>
+                              ))}
+                            </ul>
+                            <p className="text-[11px] text-foreground/85">Volte e corrija o horário/data, desmarque ou remova esses jogos. O checkbox de revisão não libera erro bloqueante.</p>
+                          </div>
+                        )}
+                        {ackWarningsCount > 0 ? (
+                          <div className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] p-3 space-y-2">
+                            <p className="text-[11px] font-bold text-amber-400 flex items-center gap-1">
+                              <AlertTriangle className="h-3.5 w-3.5" /> {ackWarningsCount} alerta{ackWarningsCount !== 1 ? "s" : ""} nos jogos selecionados
+                            </p>
+                            <ul className="text-[11px] text-foreground/85 space-y-0.5">
+                              {warningSummary.filter((w) => w.level !== "error").map((w) => (
+                                <li key={w.code}>• {w.label} <span className="text-muted-foreground">×{w.count}</span></li>
                               ))}
                             </ul>
                             <label className="flex items-start gap-2 text-[11px] text-foreground cursor-pointer min-h-11">
@@ -2320,7 +2713,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                               <span>Revisei os alertas e quero {scheduleMidnight && !getScheduleLabel().isPast ? "agendar" : "publicar"} mesmo assim. Você pode fechar e editar os jogos antes.</span>
                             </label>
                           </div>
-                        ) : (
+                        ) : blockingSelectedCount === 0 && (
                           <p className="text-[11px] text-emerald-400 font-semibold">✓ Nenhum alerta. Pronto para {scheduleMidnight && !getScheduleLabel().isPast ? "agendar" : "publicar"}.</p>
                         )}
                       </div>
@@ -2330,7 +2723,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                     <AlertDialogCancel className="min-h-11">Voltar e editar</AlertDialogCancel>
                     <AlertDialogAction
                       onClick={handlePublish}
-                      disabled={totalWarnings > 0 && !reviewed}
+                      disabled={blockingSelectedCount > 0 || (ackWarningsCount > 0 && !reviewed)}
                       className="bg-emerald-600 hover:bg-emerald-700 min-h-11"
                     >
                       {scheduleMidnight && !getScheduleLabel().isPast ? "Agendar" : "Publicar"} {selectedCount}
@@ -2369,17 +2762,41 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                 <AlertDialogContent className="glass-panel border-white/[0.08]">
                   <AlertDialogHeader>
                     <AlertDialogTitle>Confirmar republicação</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      Isso vai <strong>apagar todos os jogos já publicados</strong> das datas{" "}
-                      {[...new Set(parsed.filter((g) => g.selected).map((g) => g.date))].join(", ")} — inclusive os que
-                      você postou antes e não estão neste texto — e publicar {selectedCount} novo(s). Se quer apenas
-                      acrescentar jogos, use <strong>Publicar</strong> (duplicatas são ignoradas). Essa ação não pode ser desfeita.
+                    <AlertDialogDescription asChild>
+                      <div className="space-y-3 text-left">
+                        <p>
+                          Isso vai <strong>apagar todos os jogos já publicados</strong> das datas{" "}
+                          {[...new Set(parsed.filter((g) => g.selected).map((g) => g.date))].join(", ")} — inclusive os que
+                          você postou antes e não estão neste texto — e publicar {selectedCount} novo(s). Se quer apenas
+                          acrescentar jogos, use <strong>Publicar</strong> (duplicatas são ignoradas). Essa ação não pode ser desfeita.
+                        </p>
+                        {blockingSelectedCount > 0 && (
+                          <p className="rounded-lg border border-red-500/30 bg-red-500/[0.07] px-3 py-2 text-[11px] font-bold text-red-300" role="alert">
+                            ⛔ {blockingSelectedCount} jogo{blockingSelectedCount !== 1 ? "s" : ""} selecionado{blockingSelectedCount !== 1 ? "s" : ""} com erro bloqueante (horário/data) — republicação travada até corrigir, desmarcar ou remover.
+                          </p>
+                        )}
+                        {ackWarningsCount > 0 && (
+                          <div className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] p-3 space-y-2">
+                            <p className="text-[11px] font-bold text-amber-400">
+                              {ackWarningsCount} alerta{ackWarningsCount !== 1 ? "s" : ""} nos jogos selecionados: {warningSummary.filter((w) => w.level !== "error").map((w) => `${w.label} ×${w.count}`).join(" · ")}
+                            </p>
+                            <label className="flex items-start gap-2 text-[11px] text-foreground cursor-pointer min-h-11">
+                              <Checkbox checked={reviewed} onCheckedChange={(v) => setReviewed(v === true)} className="mt-0.5" />
+                              <span>Revisei os alertas e quero republicar mesmo assim.</span>
+                            </label>
+                          </div>
+                        )}
+                      </div>
                     </AlertDialogDescription>
 
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleRepublish} className="bg-amber-600 hover:bg-amber-700">
+                    <AlertDialogAction
+                      onClick={handleRepublish}
+                      disabled={blockingSelectedCount > 0 || (ackWarningsCount > 0 && !reviewed)}
+                      className="bg-amber-600 hover:bg-amber-700"
+                    >
                       Limpar e Republicar
                     </AlertDialogAction>
                   </AlertDialogFooter>
@@ -2441,6 +2858,7 @@ const EditGameForm = ({
   const [comp, setComp] = useState(game.competition);
   const [detail, setDetail] = useState(game.competition_detail);
   const [time, setTime] = useState(game.game_time);
+  const [date, setDate] = useState(game.date);
   const [channels, setChannels] = useState(game.channels.join(", "));
   const [sportType, setSportType] = useState<SportType>(
     game.sport_type || detectSportType(game.competition, `${game.home_team} ${game.away_team}`)
@@ -2465,7 +2883,10 @@ const EditGameForm = ({
           ))}
         </select>
       </div>
-      <Input value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="Fase (ex: oitavas)" className="h-8 text-xs" />
+      <div className="grid grid-cols-2 gap-2">
+        <Input value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="Fase (ex: oitavas)" className="h-8 text-xs" />
+        <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Data do jogo" className="h-8 text-xs" />
+      </div>
       <Input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="Canais separados por vírgula" className="h-8 text-xs" />
       <div className="flex gap-2">
         <Button
@@ -2477,6 +2898,7 @@ const EditGameForm = ({
               competition: comp,
               competition_detail: detail,
               game_time: time,
+              date,
               channels: splitChannels(channels),
               sport_type: sportType,
             })

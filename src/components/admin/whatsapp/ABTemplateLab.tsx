@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useSiteUrl } from "@/hooks/useSiteUrl";
 import { buildDeepLink, TAB_SLUGS, type PublicTab } from "@/lib/utils";
-import { trackShare } from "@/lib/analytics";
+import { trackShare, abVerdict, AB_MIN_SHARES_PER_VARIANT, type ABVerdict } from "@/lib/analytics";
 import { safeCopy } from "@/lib/whatsappText";
 import {
   loadABTemplates, saveABTemplates, resetABTemplates, abUtmContent, renderTemplate,
@@ -227,18 +227,18 @@ export const ABTemplateLab = () => {
     return () => { cancelled = true; };
   }, [templates, refreshTick, windowDays]);
 
-  const winners = useMemo(() => {
-    const w: Record<string, Variant | null> = {};
+  // Veredito honesto: vencedor só com amostra mínima POR VARIANTE e pela
+  // taxa de clique (antes bastavam 4 envios no total e ganhava quem tinha
+  // mais acessos brutos — ou seja, quem foi mais enviado).
+  const verdicts = useMemo(() => {
+    const w: Record<string, ABVerdict> = {};
     for (const t of templates) {
       const a = funnel.find((r) => r.template_id === t.id && r.variant === "A");
       const b = funnel.find((r) => r.template_id === t.id && r.variant === "B");
-      if (!a || !b) { w[t.id] = null; continue; }
-      const aSh = a.shares_copy + a.shares_open;
-      const bSh = b.shares_copy + b.shares_open;
-      // require minimal sample
-      if (aSh + bSh < 4) { w[t.id] = null; continue; }
-      if (a.landings === b.landings) { w[t.id] = null; continue; }
-      w[t.id] = a.landings > b.landings ? "A" : "B";
+      w[t.id] = abVerdict(
+        { shares: (a?.shares_copy ?? 0) + (a?.shares_open ?? 0), landings: a?.landings ?? 0 },
+        { shares: (b?.shares_copy ?? 0) + (b?.shares_open ?? 0), landings: b?.landings ?? 0 },
+      );
     }
     return w;
   }, [funnel, templates]);
@@ -288,7 +288,11 @@ export const ABTemplateLab = () => {
         const linkB = buildDeepLink(siteUrl, t.tab, { short: true, content: abUtmContent(t.id, "B") });
         const rowA = funnel.find((r) => r.template_id === t.id && r.variant === "A");
         const rowB = funnel.find((r) => r.template_id === t.id && r.variant === "B");
-        const winner = winners[t.id];
+        const verdict = verdicts[t.id];
+        const winner = verdict?.status === "winner" ? verdict.winner : null;
+        const totalShares =
+          (rowA?.shares_copy ?? 0) + (rowA?.shares_open ?? 0) +
+          (rowB?.shares_copy ?? 0) + (rowB?.shares_open ?? 0);
 
         return (
           <div key={t.id} className="glass-panel rounded-xl p-3 sm:p-4 space-y-3">
@@ -331,11 +335,19 @@ export const ABTemplateLab = () => {
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
                   Métricas dos últimos {windowDays} dias
                 </span>
-                {winner && (
+                {winner ? (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300">
                     <Trophy className="h-3 w-3" /> Variante {winner} lidera
                   </span>
-                )}
+                ) : verdict?.status === "tie" ? (
+                  <span className="text-[10px] font-bold text-muted-foreground">
+                    Empate na taxa de clique
+                  </span>
+                ) : totalShares > 0 ? (
+                  <span className="text-[10px] font-bold text-amber-300">
+                    Amostra insuficiente para declarar vencedor (mín. {AB_MIN_SHARES_PER_VARIANT} envios por variante)
+                  </span>
+                ) : null}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {VARIANTS.map((v) => {
@@ -348,22 +360,25 @@ export const ABTemplateLab = () => {
                       <div className="text-[10px] font-bold text-foreground">Variante {v}</div>
                       <div className="grid grid-cols-2 gap-1">
                         <FunnelStat label="Envios" value={total} />
-                        <FunnelStat label="Aterriss." value={r?.landings ?? 0} accent={isWin} />
+                        <FunnelStat label="Acessos" value={r?.landings ?? 0} accent={isWin} />
                         <FunnelStat label="Copy" value={r?.shares_copy ?? 0} />
                         <FunnelStat label="Open" value={r?.shares_open ?? 0} />
                       </div>
                       <div className="text-[10px] text-muted-foreground">
-                        Taxa de clique (CTR): <span className="text-foreground font-bold">{(ctr * 100).toFixed(1)}%</span>
+                        Taxa de clique (acessos ÷ envios): <span className="text-foreground font-bold">{(ctr * 100).toFixed(1)}%</span>
                       </div>
                     </div>
                   );
                 })}
               </div>
-              {!loading && (rowA?.shares_copy ?? 0) + (rowA?.shares_open ?? 0) + (rowB?.shares_copy ?? 0) + (rowB?.shares_open ?? 0) === 0 && (
+              {!loading && totalShares === 0 && (
                 <p className="text-[10px] text-muted-foreground/70 italic">
                   Nenhum envio rastreado ainda. Compartilhe as variantes para começar a coletar dados.
                 </p>
               )}
+              <p className="text-[10px] text-muted-foreground/70">
+                A taxa pode passar de 100% quando o link é encaminhado para outras pessoas/grupos.
+              </p>
             </div>
           </div>
         );

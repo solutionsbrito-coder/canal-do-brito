@@ -15,7 +15,14 @@ export interface UtmParams {
   utm_term?: string;
 }
 
-const ATTRIBUTION_KEY = "cb:last_attribution";
+/**
+ * Chave ÚNICA da atribuição da sessão (sessionStorage).
+ * O link curto (/s/:slug) gravava em "cdb:attribution" e o restante do app
+ * lia "cb:last_attribution": a atribuição do caminho principal sumia e o
+ * funil subcontava tab_view/cliques. A chave antiga só é lida para migrar.
+ */
+export const ATTRIBUTION_KEY = "cb:last_attribution";
+export const LEGACY_ATTRIBUTION_KEY = "cdb:attribution";
 const ANON_ID_KEY = "cb:anon_id";
 const SESSION_ID_KEY = "cb:session_id";
 
@@ -186,18 +193,34 @@ export function captureLandingAttribution(activeTab: PublicTab | null): UtmParam
     captured_at: new Date().toISOString(),
   };
 
-  try {
-    sessionStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(payload));
-  } catch { /* noop */ }
+  storeAttribution(payload);
 
   track("landing_with_utm", payload);
   return utms;
 }
 
+/** Grava a atribuição na chave unificada (e limpa a chave legada). */
+export function storeAttribution(payload: Record<string, unknown>): void {
+  try {
+    sessionStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(payload));
+    sessionStorage.removeItem(LEGACY_ATTRIBUTION_KEY);
+  } catch { /* noop */ }
+}
+
 export function getStoredAttribution(): (UtmParams & { tab?: PublicTab | null }) | null {
   try {
     const raw = sessionStorage.getItem(ATTRIBUTION_KEY);
-    return raw ? JSON.parse(raw) : null;
+    if (raw) return JSON.parse(raw);
+    // Migração: sessões abertas antes da unificação podem ter a atribuição
+    // só na chave legada do link curto. Lê, regrava na chave única e limpa.
+    const legacy = sessionStorage.getItem(LEGACY_ATTRIBUTION_KEY);
+    if (!legacy) return null;
+    const parsed = JSON.parse(legacy);
+    try {
+      sessionStorage.setItem(ATTRIBUTION_KEY, legacy);
+      sessionStorage.removeItem(LEGACY_ATTRIBUTION_KEY);
+    } catch { /* noop — devolve o valor mesmo se a migração falhar */ }
+    return parsed;
   } catch { return null; }
 }
 
@@ -263,11 +286,181 @@ export interface ShareProps {
 /**
  * Track when an admin copies or opens a WhatsApp link.
  * These events become the "shares" denominator of the click-through funnel:
- *   shares  → landing_with_utm  → tab_view (CTR & conversion).
+ *   shares  → landing_with_utm  → ação deliberada (CTR & engajamento).
+ * tab_view NÃO entra como conversão: ele dispara sozinho ao abrir a página.
  */
 export function trackShare(props: ShareProps): void {
   track("link_share", {
     ...props,
     tab_slug: props.tab ? TAB_SLUGS[props.tab] : null,
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Engajamento honesto (substitui a antiga "conversão")                */
+/*                                                                     */
+/* A métrica antiga era tab_view ÷ landings. Como tab_view dispara     */
+/* automaticamente ao abrir a página (e de novo ao trocar para a aba   */
+/* do link), ela nascia ~100% por construção.                          */
+/*                                                                     */
+/* Definição atual: % das sessões que chegaram pelo link               */
+/* (landing_with_utm) e fizeram pelo menos uma AÇÃO DELIBERADA na      */
+/* mesma sessão — clique em card de conteúdo ou interação na agenda    */
+/* (filtro, busca, ordenação, expandir canais). A ligação é por        */
+/* session_id (fallback user_id), porque os eventos de agenda não      */
+/* carregam UTM.                                                       */
+/* ------------------------------------------------------------------ */
+
+export const DELIBERATE_ACTION_EVENTS: ReadonlySet<string> = new Set([
+  "content_card_click",
+  "agenda_filter_status",
+  "agenda_sort_change",
+  "agenda_filter_channel",
+  "agenda_filter_sport",
+  "agenda_search",
+  "agenda_channels_expand",
+]);
+
+export interface EngagementEventLike {
+  event: string;
+  session_id?: string | null;
+  user_id?: string | null;
+  created_at?: string | null;
+}
+
+export interface EngagementStats {
+  /** Sessões distintas que chegaram pelo link (denominador). */
+  landingSessions: number;
+  /** Dessas, quantas fizeram ação deliberada depois de chegar. */
+  engagedSessions: number;
+  /** engagedSessions / landingSessions (0 quando não há landings). */
+  rate: number;
+}
+
+/**
+ * Engajamento agrupado (por campanha, aba, dia…): `groupOfLanding`
+ * decide o grupo de cada landing_with_utm (null = fora da conta).
+ * Ações deliberadas entram no grupo da landing da mesma sessão, só
+ * quando acontecem depois dela (quando há timestamp dos dois lados).
+ */
+export function computeEngagementByGroup<T extends EngagementEventLike>(
+  events: readonly T[],
+  groupOfLanding: (ev: T) => string | null,
+): Map<string, EngagementStats> {
+  const sessionKey = (ev: T, idx: number): string =>
+    ev.session_id || ev.user_id || `__sem-sessao-${idx}`;
+  const ts = (ev: T): number | null => {
+    if (!ev.created_at) return null;
+    const t = new Date(ev.created_at).getTime();
+    return Number.isNaN(t) ? null : t;
+  };
+
+  // grupo -> sessão -> timestamp da primeira landing
+  const landings = new Map<string, Map<string, number | null>>();
+  events.forEach((ev, idx) => {
+    if (ev.event !== "landing_with_utm") return;
+    const group = groupOfLanding(ev);
+    if (!group) return;
+    if (!landings.has(group)) landings.set(group, new Map());
+    const sessions = landings.get(group)!;
+    const key = sessionKey(ev, idx);
+    const t = ts(ev);
+    if (!sessions.has(key)) sessions.set(key, t);
+    else {
+      const prev = sessions.get(key)!;
+      if (t !== null && (prev === null || t < prev)) sessions.set(key, t);
+    }
+  });
+
+  const engaged = new Map<string, Set<string>>();
+  events.forEach((ev, idx) => {
+    if (!DELIBERATE_ACTION_EVENTS.has(ev.event)) return;
+    const key = sessionKey(ev, idx);
+    const t = ts(ev);
+    for (const [group, sessions] of landings) {
+      if (!sessions.has(key)) continue;
+      const landingTs = sessions.get(key)!;
+      if (t !== null && landingTs !== null && t < landingTs) continue;
+      if (!engaged.has(group)) engaged.set(group, new Set());
+      engaged.get(group)!.add(key);
+    }
+  });
+
+  const out = new Map<string, EngagementStats>();
+  for (const [group, sessions] of landings) {
+    const landingSessions = sessions.size;
+    const engagedSessions = engaged.get(group)?.size ?? 0;
+    out.set(group, {
+      landingSessions,
+      engagedSessions,
+      rate: landingSessions > 0 ? engagedSessions / landingSessions : 0,
+    });
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Teste A/B: vencedor só com amostra mínima                           */
+/* ------------------------------------------------------------------ */
+
+/** Envios mínimos POR VARIANTE para declarar um vencedor A/B. */
+export const AB_MIN_SHARES_PER_VARIANT = 20;
+
+export interface ABVariantStats {
+  shares: number;
+  landings: number;
+}
+
+export type ABVerdict =
+  | { status: "insufficient"; minPerVariant: number }
+  | { status: "tie" }
+  | { status: "winner"; winner: "A" | "B" };
+
+/**
+ * Vencedor A/B pela taxa de clique (acessos ÷ envios), nunca pelo número
+ * bruto de acessos — quem enviou mais não "ganha" por isso. Abaixo da
+ * amostra mínima por variante, o veredito é "amostra insuficiente".
+ */
+export function abVerdict(a: ABVariantStats, b: ABVariantStats): ABVerdict {
+  if (a.shares < AB_MIN_SHARES_PER_VARIANT || b.shares < AB_MIN_SHARES_PER_VARIANT) {
+    return { status: "insufficient", minPerVariant: AB_MIN_SHARES_PER_VARIANT };
+  }
+  const ctrA = a.landings / a.shares;
+  const ctrB = b.landings / b.shares;
+  if (ctrA === ctrB) return { status: "tie" };
+  return { status: "winner", winner: ctrA > ctrB ? "A" : "B" };
+}
+
+/* ------------------------------------------------------------------ */
+/* Histórico de envios: acessos contados uma vez por link              */
+/*                                                                     */
+/* Os acessos (landing_with_utm) só carregam utm_content — não há id   */
+/* do envio. Quando o mesmo utm_content foi enviado várias vezes,      */
+/* mostrar o total em cada linha repetia/inflava a contagem. O total   */
+/* aparece só no envio mais recente daquele link; os demais recebem    */
+/* null ("contado no envio mais recente").                             */
+/* ------------------------------------------------------------------ */
+
+export function attributeShareAccesses<
+  T extends { id: string; utm_content?: string | null; created_at: string },
+>(rows: readonly T[], counts: Record<string, number>): Map<string, number | null> {
+  const latestIdByContent = new Map<string, string>();
+  // Mais recente primeiro; empate mantém o primeiro da lista (a consulta
+  // já vem ordenada do mais novo para o mais antigo).
+  const sorted = [...rows].sort((x, y) => y.created_at.localeCompare(x.created_at));
+  for (const row of sorted) {
+    if (row.utm_content && !latestIdByContent.has(row.utm_content)) {
+      latestIdByContent.set(row.utm_content, row.id);
+    }
+  }
+  const out = new Map<string, number | null>();
+  for (const row of rows) {
+    out.set(
+      row.id,
+      row.utm_content && latestIdByContent.get(row.utm_content) === row.id
+        ? counts[row.utm_content] ?? 0
+        : null,
+    );
+  }
+  return out;
 }

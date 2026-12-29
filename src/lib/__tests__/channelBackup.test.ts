@@ -3,6 +3,8 @@ import {
   buildChannelBackup,
   backupToMappingRows,
   parseChannelBackup,
+  libraryLightChipDefault,
+  resolveLightChipOnSave,
 } from "../channelBackup";
 import type { ChannelMapping, ChannelAlias } from "@/hooks/useChannelMappings";
 
@@ -87,5 +89,93 @@ describe("backup de canais (round-trip)", () => {
 
   it("rejeita formato inválido", () => {
     expect(() => parseChannelBackup('{"version":2}')).toThrow(/version 1/);
+  });
+});
+
+describe("fundo claro (light_chip) não apaga a biblioteca", () => {
+  it("padrão da biblioteca: Globo/Combate/RedeTV! claros, demais não", () => {
+    expect(libraryLightChipDefault("globo")).toBe(true);
+    expect(libraryLightChipDefault("combate")).toBe(true);
+    expect(libraryLightChipDefault("redetv")).toBe(true);
+    expect(libraryLightChipDefault("espn")).toBe(false);
+    expect(libraryLightChipDefault("none")).toBe(false);
+    expect(libraryLightChipDefault(null)).toBe(false);
+    expect(libraryLightChipDefault("chave-inexistente")).toBe(false);
+  });
+
+  it("salvar sem mexer no interruptor preserva o fundo claro da biblioteca", () => {
+    // Formulário nasce com false; escolher a logo da Globo e salvar sem
+    // tocar no interruptor NÃO pode gravar false.
+    expect(
+      resolveLightChipOnSave({ formLightChip: false, touched: false, logoKey: "globo" }),
+    ).toBe(true);
+    // Editar mapeamento antigo já gravado com false também preserva.
+    expect(
+      resolveLightChipOnSave({ formLightChip: false, touched: false, logoKey: "combate" }),
+    ).toBe(true);
+  });
+
+  it("escolha explícita do dono vale nos dois sentidos", () => {
+    expect(
+      resolveLightChipOnSave({ formLightChip: false, touched: true, logoKey: "globo" }),
+    ).toBe(false);
+    expect(
+      resolveLightChipOnSave({ formLightChip: true, touched: true, logoKey: "espn" }),
+    ).toBe(true);
+  });
+
+  it("sem mexer: logo sem fundo claro e upload personalizado mantêm o formulário", () => {
+    expect(
+      resolveLightChipOnSave({ formLightChip: false, touched: false, logoKey: "espn" }),
+    ).toBe(false);
+    expect(
+      resolveLightChipOnSave({
+        formLightChip: false,
+        touched: false,
+        logoKey: "globo",
+        customLogoUrl: "https://example.com/logo.png",
+      }),
+    ).toBe(false);
+    expect(
+      resolveLightChipOnSave({
+        formLightChip: true,
+        touched: false,
+        logoKey: "none",
+        customLogoUrl: "https://example.com/logo.png",
+      }),
+    ).toBe(true);
+  });
+
+  it("backup antigo sem light_chip em nenhum item omite a chave (preserva o atual)", () => {
+    const rows = backupToMappingRows({
+      mappings: [
+        { name: "Globo", name_normalized: "globo", logo_key: "globo" },
+        { name: "ESPN", name_normalized: "espn", logo_key: "espn" },
+      ],
+    });
+    expect("light_chip" in rows[0]).toBe(false);
+    expect("light_chip" in rows[1]).toBe(false);
+  });
+
+  it("item sem light_chip em backup misto cai no padrão da biblioteca, não em false cego", () => {
+    const rows = backupToMappingRows({
+      mappings: [
+        { name: "ESPN", name_normalized: "espn", logo_key: "espn", light_chip: true },
+        { name: "Globo", name_normalized: "globo", logo_key: "globo" },
+        { name: "SporTV", name_normalized: "sportv", logo_key: "sportv" },
+      ],
+    });
+    expect(rows[0].light_chip).toBe(true);
+    expect(rows[1].light_chip).toBe(true);
+    expect(rows[2].light_chip).toBe(false);
+  });
+
+  it("light_chip explícito do backup é respeitado, inclusive false", () => {
+    const rows = backupToMappingRows({
+      mappings: [
+        { name: "Globo", name_normalized: "globo", logo_key: "globo", light_chip: false },
+      ],
+    });
+    expect(rows[0].light_chip).toBe(false);
   });
 });

@@ -225,6 +225,10 @@ const AdminDashboard = () => {
         isLoading={isLoading}
       />
 
+      {/* Ativações agendadas (inclui alerta de vencido) — no topo para não
+          ficar enterrado abaixo dos gráficos se o job de ativação parar */}
+      <UpcomingActivations />
+
       {/* Stats grid with micro progress bars */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {statCards.map((card, i) => {
@@ -276,9 +280,6 @@ const AdminDashboard = () => {
 
       {/* Sport Stats Filter */}
       <SportStatsFilter games={todayGames} isLoading={loadingGames} />
-
-      {/* Upcoming Activations */}
-      <UpcomingActivations />
 
       {/* Recent Activity */}
       <RecentActivity banners={banners} movies={movies} series={series} news={news} games={todayGames} isLoading={isLoading} />
