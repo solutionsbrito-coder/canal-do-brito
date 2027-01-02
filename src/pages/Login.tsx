@@ -1,4 +1,5 @@
 import { friendlyAuthError } from "@/lib/authErrors";
+import { WHATSAPP_URL } from "@/lib/whatsapp";
 import { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNavigate, Navigate, Link, useLocation } from "react-router-dom";
@@ -162,7 +163,7 @@ const Login = () => {
             <p className="text-[10px] text-muted-foreground/60 text-center">
               Problemas?{" "}
               <a
-                href="https://wa.me/5511940759046"
+                href={WHATSAPP_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-primary hover:underline"

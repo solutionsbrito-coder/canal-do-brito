@@ -2,6 +2,7 @@ import { useRef, useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { LoginModal } from "./LoginModal";
+import { WHATSAPP_URL } from "@/lib/whatsapp";
 
 /**
  * Rodapé público real (Lote B): navegação para as superfícies do
@@ -15,8 +16,6 @@ const FOOTER_LINKS = [
   { to: "/assinar", label: "Assinar" },
 ] as const;
 
-// Mesmo número já publicado na página Assinar (src/pages/Assinar.tsx).
-const WHATSAPP_URL = "https://wa.me/5511940759046";
 
 export const PublicFooter = () => {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

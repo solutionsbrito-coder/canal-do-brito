@@ -107,6 +107,21 @@ describe("Assinar — lote teste 3h / 1 dispositivo / sem contagem", () => {
     });
   });
 
+  it("todos os CTAs wa.me apontam para o número do dono, sem placeholder", () => {
+    const { container } = renderAssinar();
+    const waLinks = Array.from(
+      container.querySelectorAll<HTMLAnchorElement>('a[href*="wa.me"]'),
+    );
+    // hero, plano, faixa de teste, CTA final, botão fixo, suporte…
+    expect(waLinks.length).toBeGreaterThanOrEqual(5);
+    for (const link of waLinks) {
+      expect(link.getAttribute("href")).toMatch(
+        /^https:\/\/wa\.me\/5511940759046(\?text=|$)/,
+      );
+      expect(link.getAttribute("href")).not.toContain("999999999");
+    }
+  });
+
   it("PromoStrip e PremiumCTA sem 'SEM LIMITES'", () => {
     const { container } = render(
       <MemoryRouter>
