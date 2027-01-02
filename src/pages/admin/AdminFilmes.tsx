@@ -190,7 +190,13 @@ const AdminFilmes = () => {
         genre: genreText, added_by: user?.id || null,
       });
       toast.success("Filme adicionado!");
-    } catch (err: any) { toast.error(err.message); }
+    } catch (err: any) {
+      // E4: UNIQUE(tmdb_id) — corrida/lista velha cai aqui; duplicado não é erro cru.
+      if (err?.code === "23505") {
+        toast.info("Filme já está no catálogo");
+        qc.invalidateQueries({ queryKey: ["featured_movies"] });
+      } else { toast.error(err.message); }
+    }
     finally { setAddingId(null); }
   };
 
