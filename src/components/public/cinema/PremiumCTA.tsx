@@ -50,7 +50,7 @@ export const PremiumCTA = ({ from }: PremiumCTAProps) => {
             }}
           >
             ASSISTA TUDO{" "}
-            <span className="text-primary">SEM LIMITES</span>
+            <span className="text-primary">EM UM SÓ LUGAR</span>
           </h3>
 
           {/* Subcopy */}

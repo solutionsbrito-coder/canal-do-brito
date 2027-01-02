@@ -8,7 +8,7 @@ export const PromoStrip = () => (
           Brito Solutions · Premium
         </p>
         <h3 className="font-display text-lg sm:text-2xl text-foreground tracking-wide leading-none">
-          ACESSE TUDO SEM LIMITES
+          ACESSE TUDO EM UM SÓ LUGAR
         </h3>
         <p className="text-[11px] text-muted-foreground font-body">
           Esportes, filmes e séries · Cancele quando quiser

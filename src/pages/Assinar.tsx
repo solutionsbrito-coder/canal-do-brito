@@ -88,24 +88,6 @@ const ChannelTileImg = ({ item }: { item: ChannelTileItem }) => {
 const WA_NUMBER = "5511940759046";
 const WA_LINK = (msg: string) => `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(msg)}`;
 
-function useCountdown() {
-  const getRemaining = () => {
-    const now = new Date();
-    const end = new Date(now);
-    end.setHours(23, 59, 59, 999);
-    return Math.max(0, Math.floor((end.getTime() - now.getTime()) / 1000));
-  };
-  const [secs, setSecs] = useState(getRemaining);
-  useEffect(() => {
-    const t = setInterval(() => setSecs(getRemaining()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const h = String(Math.floor(secs / 3600)).padStart(2, "0");
-  const m = String(Math.floor((secs % 3600) / 60)).padStart(2, "0");
-  const s = String(secs % 60).padStart(2, "0");
-  return { h, m, s };
-}
-
 const FEATURES = [
   { icon: Tv, label: "Canais ao vivo", desc: "5.000+ canais nacionais e internacionais" },
   { icon: Film, label: "Filmes & Séries", desc: "Catálogo completo atualizado diariamente" },
@@ -130,6 +112,7 @@ const REFERRAL_TIERS = [
 const FAQ_ITEMS = [
   { q: "Como funciona o serviço?", a: "Você recebe acesso a um app com canais ao vivo, filmes, séries e esportes via internet. É necessário ter internet de no mínimo 10 Mbps para uma boa experiência." },
   { q: "Em quais dispositivos posso assistir?", a: "Smart TV, celular/tablet (Android e iPhone), TV Box, Fire Stick e computador. Cada assinatura funciona em 1 dispositivo por vez." },
+  { q: "Tem teste grátis?", a: "Sim! Você pode testar por 3 horas antes de assinar. É só pedir pelo WhatsApp." },
   { q: "Posso cancelar quando quiser?", a: "Sim! Sem fidelidade e sem multa. Basta solicitar o cancelamento pelo WhatsApp. Seu acesso continua até o fim do período já pago." },
   { q: "Como é feito o pagamento?", a: "Via PIX: enviamos um link para você acessar e gerar o PIX para pagamento. Após a confirmação, seu acesso é liberado rapidamente." },
   { q: "Quanto tempo leva para ativar?", a: "A ativação é realizada rapidamente dentro do horário de atendimento. Se a solicitação for feita fora do horário, será realizada no próximo dia de atendimento." },
@@ -137,7 +120,6 @@ const FAQ_ITEMS = [
 ];
 
 const Assinar = () => {
-  const { h, m, s } = useCountdown();
   const { data: settings } = useSettings();
 
   // Contrato do admin: itens { name, domain, localLogo } em tv_channels.
@@ -179,6 +161,10 @@ const Assinar = () => {
     () => WA_LINK("Olá! Quero assinar o plano Brito Solutions TV 📺"),
     [],
   );
+  const testeUrl = useMemo(
+    () => WA_LINK("Olá! Quero o teste grátis de 3 horas do Brito Solutions TV 📺"),
+    [],
+  );
 
   // Preview da rota + medição de clique nos CTAs (Lote B). Só
   // medição: a oferta (preço, promessas, textos) não muda aqui —
@@ -211,29 +197,25 @@ const Assinar = () => {
 
       <main className="relative z-10 flex-1 max-w-lg mx-auto w-full px-4 py-6 space-y-6">
 
-        {/* Urgency Banner */}
+        {/* Teste grátis (decisão do dono 02/01/2027: 3 horas; contagem
+            regressiva removida — reiniciava todo dia sem prazo real) */}
         <section className="glass-panel p-4 text-center space-y-2 border-primary/20">
           <p className="text-xs font-body text-primary font-bold uppercase tracking-wider flex items-center justify-center gap-1.5">
-            <Zap className="w-3.5 h-3.5" /> Oferta por tempo limitado
+            <Gift className="w-3.5 h-3.5" /> Teste grátis de 3 horas
           </p>
-          <div
-            className="flex items-center justify-center gap-2"
-            aria-live="polite"
-            aria-atomic="true"
-            aria-label={`Tempo restante: ${h} horas, ${m} minutos e ${s} segundos`}
+          <p className="text-[11px] text-muted-foreground font-body">
+            Peça pelo WhatsApp e assista antes de assinar — sem compromisso.
+          </p>
+          <a
+            href={testeUrl}
+            onClick={() => trackCta("teste")}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground font-bold text-sm px-6 py-3 rounded-full hover:brightness-110 transition-all shadow-lg shadow-primary/25 min-h-[48px]"
           >
-            {[
-              { val: h, label: "h" },
-              { val: m, label: "m" },
-              { val: s, label: "s" },
-            ].map(({ val, label }) => (
-              <div key={label} className="flex items-baseline gap-0.5">
-                <span className="font-display text-3xl sm:text-4xl text-primary">{val}</span>
-                <span className="text-[10px] text-muted-foreground font-body">{label}</span>
-              </div>
-            ))}
-          </div>
-          <p className="text-[11px] text-muted-foreground font-body">Expira hoje à meia-noite</p>
+            <MessageCircle className="w-4 h-4" />
+            Pedir teste grátis
+          </a>
         </section>
 
         {/* Social Proof */}
@@ -290,7 +272,7 @@ const Assinar = () => {
             {[
               { icon: CheckCircle2, label: "Atualizado diariamente", primary: true },
               { icon: Zap,          label: "Full HD & 4K",            primary: true },
-              { icon: Monitor,      label: "Multi-telas",             primary: false },
+              { icon: Monitor,      label: "1 dispositivo",             primary: false },
             ].map(({ icon: Icon, label, primary }) => (
               <div
                 key={label}
@@ -373,6 +355,9 @@ const Assinar = () => {
         {/* Devices */}
         <section className="space-y-3">
           <h2 className="font-display text-xl text-foreground tracking-wide px-1">ASSISTA ONDE QUISER</h2>
+          <p className="text-[11px] text-muted-foreground font-body px-1">
+            Escolha o aparelho: cada assinatura funciona em 1 dispositivo.
+          </p>
           <div className="flex flex-wrap gap-2">
             {DEVICES.map(({ icon: Icon, label }) => (
               <div key={label} className="glass-panel px-4 py-2.5 flex items-center gap-2">
@@ -461,7 +446,8 @@ const Assinar = () => {
           <h2 className="font-display text-2xl text-foreground tracking-wide">COMECE AGORA</h2>
           <p className="text-xs text-muted-foreground font-body">
             Qualidade, variedade e economia em um só lugar.<br />
-            Acesso imediato após a confirmação do pagamento.
+            Acesso imediato após a confirmação do pagamento.<br />
+            Ou comece pelo teste grátis de 3 horas.
           </p>
           <div className="flex items-center justify-center gap-4 pt-1">
             {[
