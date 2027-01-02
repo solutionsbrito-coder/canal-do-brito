@@ -10,7 +10,7 @@ const defaults = [
   { name: "CazéTV", logo: "/built/cazetv.png" },
   { name: "Globo", logo: "/built/globo.png" },
 ];
-const FALLBACK = "/built/globo.png";
+const FALLBACK = ""; // tile neutro, nunca logo de outra marca
 
 describe("resolveAssinarChannel (contrato do admin)", () => {
   it("usa o localLogo salvo pelo admin (antes era ignorado)", () => {
@@ -60,9 +60,10 @@ describe("resolveAssinarChannel (contrato do admin)", () => {
     expect(tile?.logo).toBe(domainFaviconUrl("desconhecido.tv"));
   });
 
-  it("sem nada, cai no fallback (Globo) como antes", () => {
+  it("sem nada, fica sem logo (tile neutro, nunca outra marca)", () => {
     const tile = resolveAssinarChannel({ name: "Desconhecido" }, defaults, FALLBACK);
-    expect(tile?.logo).toBe(FALLBACK);
+    expect(tile?.logo).toBe("");
+    expect(tile?.fallbackLogo).toBe("");
   });
 
   it("item sem nome é descartado", () => {

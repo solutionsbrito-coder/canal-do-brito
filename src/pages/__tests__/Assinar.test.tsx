@@ -64,7 +64,7 @@ describe("Assinar — lote teste 3h / 1 dispositivo / sem contagem", () => {
 
   it("CTA do teste abre WhatsApp com mensagem do teste e mede placement teste", () => {
     renderAssinar();
-    const cta = screen.getByRole("link", { name: /Pedir teste grátis/i });
+    const cta = screen.getAllByRole("link", { name: /Pedir teste grátis/i })[0];
     expect(cta.getAttribute("href")).toContain("https://wa.me/5511940759046?text=");
     expect(decodeURIComponent(cta.getAttribute("href") ?? "")).toContain(
       "teste grátis de 3 horas",
@@ -77,13 +77,33 @@ describe("Assinar — lote teste 3h / 1 dispositivo / sem contagem", () => {
 
   it("CTAs de assinatura intactos (pricing/sticky, preço e prova social)", () => {
     renderAssinar();
-    expect(screen.getByText("R$ 35")).toBeInTheDocument();
+    expect(screen.getAllByText("R$ 35").length).toBeGreaterThanOrEqual(2); // hero + plano
     expect(screen.getByText("5.000+")).toBeInTheDocument();
-    const assinar = screen.getAllByRole("link", { name: /Assinar agora/i });
-    expect(assinar.length).toBeGreaterThanOrEqual(2);
-    fireEvent.click(assinar[0]);
+    const assinar = screen.getAllByRole("link", { name: /^Assinar agora$/ });
+    expect(assinar.length).toBeGreaterThanOrEqual(2); // hero + plano
+    fireEvent.click(assinar[1]); // plano (pricing)
     expect(trackMock).toHaveBeenCalledWith("assinar_cta_click", {
       placement: "pricing",
+    });
+  });
+
+  it("HBO Max (não Max), sem selo MAIS POPULAR, hero e 3 passos", () => {
+    renderAssinar();
+    expect(screen.getAllByText("HBO Max").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("Max")).toBeNull();
+    expect(screen.queryByText(/MAIS POPULAR/)).toBeNull();
+    expect(screen.getByText(/TV completa e streaming/)).toBeInTheDocument();
+    expect(screen.getByText("COMO FUNCIONA")).toBeInTheDocument();
+    expect(screen.getByText("Peça pelo WhatsApp")).toBeInTheDocument();
+    expect(screen.getByText(/Custo total, sem surpresa/)).toBeInTheDocument();
+  });
+
+  it("CTA final tem botão e mede placement final", () => {
+    renderAssinar();
+    const final = screen.getAllByRole("link", { name: /Assinar agora · R\$ 35\/mês/ })[0];
+    fireEvent.click(final);
+    expect(trackMock).toHaveBeenCalledWith("assinar_cta_click", {
+      placement: "final",
     });
   });
 

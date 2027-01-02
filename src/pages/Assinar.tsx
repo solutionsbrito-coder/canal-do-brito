@@ -1,6 +1,10 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Tv, Film, Trophy, Star, Smartphone, Monitor, Tablet, Laptop, Zap, CheckCircle2, Gift, AlertTriangle, MessageCircle } from "lucide-react";
+import {
+  ArrowLeft, Tv, Film, Trophy, Star, Smartphone, Monitor, Tablet, Laptop,
+  Zap, CheckCircle2, Gift, MessageCircle, Coins, LockOpen, Users, Info,
+  Download, PlayCircle, BadgeCheck,
+} from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useSettings } from "@/hooks/useSettings";
 import { parseAssinarChannels, type AssinarChannelTile } from "@/lib/assinarChannels";
@@ -8,11 +12,14 @@ import { track } from "@/lib/analytics";
 import { ROUTE_META, useRouteMeta } from "@/lib/routeMeta";
 import logo from "@/assets/canal_do_brito_logo.png";
 
-// Logos oficiais (SVG glyphs do simple-icons + wordmarks gerados com fundo da marca)
+// Logos das marcas exibidas na vitrine. HBO Max: logo atual (serviço
+// voltou a se chamar HBO Max em 09/07/2025) — Wikimedia Commons
+// "HBO Max (2025).svg" (WBD, domínio público). Demais: artes reais já
+// existentes no repo (brand-logos). Auditoria Assinar 02/01/2027.
 import netflixLogo      from "@/assets/brand-logos/netflix.png";
 import primevideoLogo   from "@/assets/brand-logos/primevideo.png";
 import disneyplusLogo   from "@/assets/brand-logos/disneyplus.png";
-import maxLogo          from "@/assets/brand-logos/max.png";
+import hbomaxLogo       from "@/assets/brand-logos/hbomax.svg";
 import paramountLogo    from "@/assets/brand-logos/paramountplus.png";
 import appletvLogo      from "@/assets/brand-logos/appletv.svg";
 import starzLogo        from "@/assets/brand-logos/starz.svg";
@@ -42,7 +49,7 @@ const STREAMING_APPS: ChannelTileItem[] = [
   tile("Netflix", netflixLogo),
   tile("Prime Video", primevideoLogo),
   tile("Disney+", disneyplusLogo),
-  tile("Max", maxLogo),
+  tile("HBO Max", hbomaxLogo),
   tile("Globoplay", globoplayLogo),
   tile("Paramount+", paramountLogo),
   tile("Apple TV+", appletvLogo),
@@ -70,17 +77,34 @@ const buildMarqueeItems = (channels: ChannelTileItem[]) => {
   return [...base, ...base];
 };
 
-/** Logo do tile; se a informada no admin falhar (404), cai para o fallback. */
+/**
+ * Logo do tile; se a informada no admin falhar (404), cai para o
+ * fallback embutido. Sem logo nenhuma: tile neutro com o nome do
+ * canal — nunca a logo de outra marca (auditoria Assinar, lote 1).
+ */
 const ChannelTileImg = ({ item }: { item: ChannelTileItem }) => {
   const [failed, setFailed] = useState(false);
+  const src = failed ? item.fallbackLogo : item.logo;
+  if (!src) {
+    return (
+      <span className="flex flex-col items-center justify-center gap-1 px-1 text-center">
+        <Tv className="w-5 h-5 text-neutral-400" aria-hidden="true" />
+        <span className="text-xs font-body font-bold leading-tight text-neutral-700">
+          {item.name}
+        </span>
+      </span>
+    );
+  }
   return (
     <img
-      src={failed ? item.fallbackLogo : item.logo}
+      src={src}
       alt={`Logo ${item.name}`}
       loading="lazy"
       decoding="async"
+      width={72}
+      height={72}
       onError={() => setFailed(true)}
-      className="max-w-[80%] max-h-[80%] w-auto h-auto object-contain block"
+      className="max-w-[85%] max-h-[85%] w-auto h-auto object-contain block"
     />
   );
 };
@@ -92,7 +116,7 @@ const FEATURES = [
   { icon: Tv, label: "Canais ao vivo", desc: "5.000+ canais nacionais e internacionais" },
   { icon: Film, label: "Filmes & Séries", desc: "Catálogo completo atualizado diariamente" },
   { icon: Trophy, label: "Esportes", desc: "Futebol, UFC, NBA, F1 e muito mais" },
-  { icon: Star, label: "Conteúdo Premium", desc: "HBO, Paramount+, Starz, Apple TV+" },
+  { icon: Star, label: "Conteúdo Premium", desc: "HBO Max, Paramount+, Starz, Apple TV+" },
 ];
 
 const DEVICES = [
@@ -103,10 +127,28 @@ const DEVICES = [
   { icon: Laptop, label: "PC / Notebook" },
 ];
 
+const STEPS = [
+  {
+    icon: MessageCircle,
+    title: "Peça pelo WhatsApp",
+    desc: "Comece pelo teste grátis de 3 horas ou assine direto. Pagamento via Pix.",
+  },
+  {
+    icon: Download,
+    title: "Receba o acesso e instale",
+    desc: "Enviamos o app e o acesso para o seu aparelho, com suporte na instalação.",
+  },
+  {
+    icon: PlayCircle,
+    title: "É só assistir",
+    desc: "Canais ao vivo, filmes, séries e esportes em 1 dispositivo, sem fidelidade.",
+  },
+];
+
 const REFERRAL_TIERS = [
-  { nth: "1ª", label: "indicação", reward: "25% OFF", emoji: "💰", color: "text-amber-400" },
-  { nth: "2ª", label: "indicação", reward: "50% OFF", emoji: "💰", color: "text-amber-500" },
-  { nth: "3ª", label: "indicação", reward: "1 MÊS GRÁTIS", emoji: "🎁", color: "text-primary" },
+  { nth: "1ª", label: "indicação", reward: "25% OFF", icon: Coins, color: "text-amber-400" },
+  { nth: "2ª", label: "indicação", reward: "50% OFF", icon: Coins, color: "text-amber-500" },
+  { nth: "3ª", label: "indicação", reward: "1 MÊS GRÁTIS", icon: Gift, color: "text-primary" },
 ];
 
 const FAQ_ITEMS = [
@@ -124,8 +166,9 @@ const Assinar = () => {
 
   // Contrato do admin: itens { name, domain, localLogo } em tv_channels.
   // A resolução (localLogo/domain/defaults) vive em lib/assinarChannels.
+  // Sem fallback de marca: canal desconhecido vira tile neutro.
   const tvChannels = useMemo<ChannelTileItem[]>(
-    () => parseAssinarChannels(settings?.tv_channels, DEFAULT_TV_CHANNELS, globoLogo),
+    () => parseAssinarChannels(settings?.tv_channels, DEFAULT_TV_CHANNELS),
     [settings?.tv_channels],
   );
 
@@ -166,12 +209,14 @@ const Assinar = () => {
     [],
   );
 
-  // Preview da rota + medição de clique nos CTAs (Lote B). Só
-  // medição: a oferta (preço, promessas, textos) não muda aqui —
-  // depende de decisões do dono (auditoria §5.1).
   useRouteMeta(ROUTE_META.assinar);
   const trackCta = (placement: string) =>
     track("assinar_cta_click", { placement });
+
+  const primaryCtaClass =
+    "flex items-center justify-center gap-2 bg-primary text-primary-foreground font-bold text-base px-8 py-3.5 rounded-full hover:brightness-110 transition-all shadow-lg shadow-primary/25 min-h-[52px]";
+  const secondaryCtaClass =
+    "flex items-center justify-center gap-2 border border-primary/50 text-primary font-bold text-base px-8 py-3.5 rounded-full hover:bg-primary/10 transition-all min-h-[52px]";
 
   return (
     <div className="relative flex min-h-screen flex-col bg-background overflow-x-hidden">
@@ -185,66 +230,190 @@ const Assinar = () => {
 
       {/* Header */}
       <header className="sticky top-0 z-50 bg-background/80 backdrop-blur-2xl border-b border-border/5 shadow-[0_1px_3px_hsl(0,0%,0%,0.4)]">
-        <div className="flex items-center justify-between px-4 py-2.5 sm:px-6">
-          <Link to="/" className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-2.5 sm:px-6">
+          <Link to="/" className="flex min-h-[44px] items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
             <ArrowLeft className="w-5 h-5" />
             <span className="text-sm font-body">Voltar</span>
           </Link>
           <img src={logo} alt="Canal do Brito" className="h-8 sm:h-10 w-auto" />
-          <div className="w-16" />
+          <a
+            href={ctaUrl}
+            onClick={() => trackCta("header")}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hidden min-h-[44px] items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/25 transition-all hover:brightness-110 sm:flex"
+          >
+            <MessageCircle className="w-4 h-4" />
+            Assinar
+          </a>
+          <div className="w-16 sm:hidden" />
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 max-w-lg mx-auto w-full px-4 py-6 space-y-6">
+      <main className="relative z-10 mx-auto w-full max-w-6xl flex-1 space-y-10 px-4 py-8 sm:px-6 lg:space-y-14 lg:py-12">
 
-        {/* Teste grátis (decisão do dono 02/01/2027: 3 horas; contagem
-            regressiva removida — reiniciava todo dia sem prazo real) */}
-        <section className="glass-panel p-4 text-center space-y-2 border-primary/20">
-          <p className="text-xs font-body text-primary font-bold uppercase tracking-wider flex items-center justify-center gap-1.5">
-            <Gift className="w-3.5 h-3.5" /> Teste grátis de 3 horas
-          </p>
-          <p className="text-[11px] text-muted-foreground font-body">
-            Peça pelo WhatsApp e assista antes de assinar — sem compromisso.
-          </p>
+        {/* Hero: promessa + preço + CTA na primeira dobra (lote 2) */}
+        <section className="grid items-center gap-8 lg:grid-cols-[1.15fr_1fr] lg:gap-12">
+          <div className="space-y-5 text-center lg:text-left">
+            <p className="text-xs font-body font-bold uppercase tracking-widest text-primary">
+              Brito Solutions · TV Completa
+            </p>
+            <h1 className="font-display text-5xl leading-[0.95] tracking-wide text-foreground sm:text-6xl lg:text-7xl">
+              TV completa e streaming{" "}
+              <span className="text-primary">em um só lugar</span>
+            </h1>
+            <p className="mx-auto max-w-xl text-base font-body text-muted-foreground lg:mx-0 lg:text-lg">
+              Canais ao vivo, filmes, séries e esportes num app só — sem
+              precisar de várias contas. Teste grátis por 3 horas antes de assinar.
+            </p>
+            <p className="text-sm font-body text-muted-foreground">
+              <span className="line-through">De R$ 60/mês</span>{" "}
+              <span className="font-display text-3xl text-primary align-middle">R$ 35</span>
+              <span>/mês</span>
+              <span className="text-muted-foreground"> · equivale a R$ 1,17/dia</span>
+            </p>
+            <div className="flex flex-col gap-3 sm:flex-row sm:justify-center lg:justify-start">
+              <a
+                href={ctaUrl}
+                onClick={() => trackCta("hero")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={primaryCtaClass}
+              >
+                <MessageCircle className="w-5 h-5" />
+                Assinar agora
+              </a>
+              <a
+                href={testeUrl}
+                onClick={() => trackCta("teste")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={secondaryCtaClass}
+              >
+                <Gift className="w-5 h-5" />
+                Pedir teste grátis
+              </a>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 pt-1 lg:justify-start">
+              {[
+                { icon: Users, label: "5.000+ clientes" },
+                { icon: Star, label: "Avaliação 4.9" },
+                { icon: LockOpen, label: "Sem fidelidade" },
+              ].map(({ icon: Icon, label }) => (
+                <span key={label} className="flex items-center gap-1.5 text-xs font-body text-muted-foreground">
+                  <Icon className="w-4 h-4 text-primary" aria-hidden="true" />
+                  {label}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Preço / plano */}
+          <section ref={pricingRef} className="glass-panel relative overflow-hidden border-primary/30 p-6 text-center sm:p-8">
+            <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent pointer-events-none" />
+            <div className="relative space-y-4">
+              <p className="text-xs uppercase tracking-widest font-bold text-primary/80 font-body">
+                Plano único · TV Completa
+              </p>
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground line-through font-body">De R$ 60/mês</p>
+                <div className="flex items-baseline justify-center gap-1">
+                  <span className="font-display text-6xl text-primary">R$ 35</span>
+                  <span className="text-sm text-muted-foreground font-body">/mês</span>
+                </div>
+                <p className="text-xs text-muted-foreground font-body">
+                  Equivale a <span className="text-primary font-bold">R$ 1,17/dia</span> · menos que um café
+                </p>
+              </div>
+              <ul className="space-y-2 text-left text-sm font-body text-foreground">
+                {[
+                  "Canais ao vivo + filmes e séries",
+                  "Esportes: futebol, UFC, NBA, F1",
+                  "Funciona em 1 dispositivo",
+                  "Sem fidelidade · cancele quando quiser",
+                ].map((item) => (
+                  <li key={item} className="flex items-start gap-2">
+                    <CheckCircle2 className="mt-0.5 w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <a
+                href={ctaUrl}
+                onClick={() => trackCta("pricing")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${primaryCtaClass} w-full`}
+              >
+                <MessageCircle className="w-5 h-5" />
+                Assinar agora
+              </a>
+              <p className="text-xs font-body text-muted-foreground">
+                Ou comece pelo{" "}
+                <a
+                  href={testeUrl}
+                  onClick={() => trackCta("teste")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-primary underline-offset-2 hover:underline"
+                >
+                  teste grátis de 3 horas
+                </a>
+                .
+              </p>
+            </div>
+          </section>
+        </section>
+
+        {/* Teste grátis (decisão do dono 02/01/2027: 3 horas) */}
+        <section className="glass-panel flex flex-col items-center gap-3 border-primary/20 p-5 text-center sm:flex-row sm:text-left">
+          <div className="flex-1 space-y-1">
+            <p className="flex items-center justify-center gap-1.5 text-sm font-body font-bold uppercase tracking-wider text-primary sm:justify-start">
+              <Gift className="w-4 h-4" /> Teste grátis de 3 horas
+            </p>
+            <p className="text-sm text-muted-foreground font-body">
+              Peça pelo WhatsApp e assista antes de assinar — sem compromisso.
+            </p>
+          </div>
           <a
             href={testeUrl}
             onClick={() => trackCta("teste")}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground font-bold text-sm px-6 py-3 rounded-full hover:brightness-110 transition-all shadow-lg shadow-primary/25 min-h-[48px]"
+            className={`${secondaryCtaClass} w-full shrink-0 sm:w-auto`}
           >
-            <MessageCircle className="w-4 h-4" />
+            <MessageCircle className="w-5 h-5" />
             Pedir teste grátis
           </a>
         </section>
 
-        {/* Social Proof */}
+        {/* Prova social */}
         <section className="grid grid-cols-3 gap-3">
           {[
             { val: "5.000+", label: "Clientes" },
             { val: "+10 mil", label: "Títulos" },
             { val: "4.9 ★",  label: "Avaliação" },
           ].map(({ val, label }) => (
-            <div key={label} className="glass-panel p-3 text-center">
-              <p className="font-display text-xl sm:text-2xl text-primary">{val}</p>
-              <p className="text-[10px] text-muted-foreground font-body mt-0.5">{label}</p>
+            <div key={label} className="glass-panel p-4 text-center">
+              <p className="font-display text-2xl text-primary sm:text-3xl">{val}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground font-body">{label}</p>
             </div>
           ))}
         </section>
 
-        {/* Streaming Apps - Carousel */}
-        <section className="glass-panel p-5 space-y-4 overflow-hidden">
+        {/* Streaming & canais — vitrine de logos */}
+        <section className="glass-panel space-y-4 overflow-hidden p-5 sm:p-6">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-destructive animate-pulse-live" />
-                <h2 className="font-display text-xl text-foreground tracking-wide">Streaming &amp; TV ao Vivo</h2>
+                <h2 className="font-display text-2xl text-foreground tracking-wide">Streaming &amp; TV ao Vivo</h2>
               </div>
-              <p className="text-[11px] text-muted-foreground font-body mt-1 ml-4">
+              <p className="mt-1 ml-4 text-sm text-muted-foreground font-body">
                 Tudo em um só lugar — sem precisar de várias contas.
               </p>
             </div>
-            <span className="text-[10px] font-body font-bold bg-primary text-primary-foreground rounded-full px-2.5 py-1 shrink-0 mt-0.5">
+            <span className="mt-0.5 shrink-0 rounded-full bg-primary px-3 py-1 text-xs font-body font-bold text-primary-foreground">
               +10.000 títulos
             </span>
           </div>
@@ -254,185 +423,157 @@ const Assinar = () => {
             aria-label="Plataformas e canais inclusos"
             onTouchStart={pauseMarquee}
             onTouchEnd={resumeMarquee}
+            onMouseEnter={pauseMarquee}
+            onMouseLeave={resumeMarquee}
           >
             <div ref={trackRef} className="marquee-track flex gap-3 w-max">
               {marqueeItems.map((item, i) => (
-                <div key={`tile-${item.name}-${i}`} className="flex flex-col items-center gap-2 shrink-0">
-                  <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl border border-white/10 shadow-[0_4px_12px_-6px_rgba(0,0,0,0.6)] overflow-hidden relative bg-white flex items-center justify-center">
+                <div key={`tile-${item.name}-${i}`} className="flex shrink-0 flex-col items-center gap-2">
+                  <div className="relative flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white shadow-[0_4px_12px_-6px_rgba(0,0,0,0.6)] sm:h-20 sm:w-20">
                     <ChannelTileImg item={item} />
                   </div>
-                  <span className="text-[9px] font-body font-semibold text-center w-16 sm:w-[72px] leading-tight text-muted-foreground">
+                  <span className="w-[72px] text-center text-xs font-body font-semibold leading-tight text-muted-foreground sm:w-20">
                     {item.name}
                   </span>
                 </div>
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 pt-1">
+          <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
             {[
-              { icon: CheckCircle2, label: "Atualizado diariamente", primary: true },
-              { icon: Zap,          label: "Full HD & 4K",            primary: true },
-              { icon: Monitor,      label: "1 dispositivo",             primary: false },
-            ].map(({ icon: Icon, label, primary }) => (
+              { icon: CheckCircle2, label: "Atualizado diariamente" },
+              { icon: Zap,          label: "Full HD & 4K" },
+              { icon: Monitor,      label: "1 dispositivo" },
+            ].map(({ icon: Icon, label }) => (
               <div
                 key={label}
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2 py-2"
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2 py-2.5"
               >
-                <Icon className={`w-3.5 h-3.5 shrink-0 ${primary ? "text-primary" : "text-muted-foreground"}`} />
-                <span className="text-[10px] text-muted-foreground font-body leading-tight text-center">{label}</span>
+                <Icon className="w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
+                <span className="text-center text-xs font-body leading-tight text-muted-foreground">{label}</span>
               </div>
             ))}
           </div>
         </section>
 
-        <section ref={pricingRef} className="glass-panel p-6 text-center space-y-3 border-primary/30 relative overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent pointer-events-none" />
-          <div className="absolute -top-px left-1/2 -translate-x-1/2">
-            <span className="text-[10px] font-body font-bold bg-primary text-primary-foreground rounded-b-lg px-4 py-1">
-              ⭐ MAIS POPULAR
-            </span>
-          </div>
-          <div className="relative space-y-3 pt-4">
-            <p className="text-[10px] uppercase tracking-wider font-bold text-primary/70 font-body">
-              Brito Solutions · TV Completa
-            </p>
-            <div className="space-y-1">
-              <p className="text-sm text-muted-foreground line-through font-body">De R$ 60/mês</p>
-              <div className="flex items-baseline justify-center gap-1">
-                <span className="font-display text-5xl sm:text-6xl text-primary">R$ 35</span>
-                <span className="text-sm text-muted-foreground font-body">/mês</span>
+        {/* Como funciona — 3 passos */}
+        <section className="space-y-4">
+          <h2 className="px-1 font-display text-2xl tracking-wide text-foreground">COMO FUNCIONA</h2>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {STEPS.map(({ icon: Icon, title, desc }, i) => (
+              <div key={title} className="glass-panel space-y-2 p-5">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary font-display text-lg text-primary-foreground">
+                    {i + 1}
+                  </span>
+                  <Icon className="w-5 h-5 text-primary" aria-hidden="true" />
+                </div>
+                <p className="text-base font-bold font-body text-foreground">{title}</p>
+                <p className="text-sm font-body text-muted-foreground">{desc}</p>
               </div>
-              <p className="text-[11px] text-muted-foreground font-body">
-                Equivale a <span className="text-primary font-bold">R$ 1,17/dia</span> · menos que um café
-              </p>
-            </div>
-            <span className="inline-block text-[10px] font-body font-bold bg-primary text-primary-foreground rounded-full px-3 py-1">
-              Sem fidelidade · Cancele quando quiser
-            </span>
-            <a
-              href={ctaUrl}
-              onClick={() => trackCta("pricing")}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-4 w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground font-bold text-sm px-6 py-3.5 rounded-full hover:brightness-110 transition-all shadow-lg shadow-primary/25 min-h-[48px]"
-            >
-              <MessageCircle className="w-4 h-4" />
-              Assinar agora
-            </a>
-            <div className="flex items-center justify-center gap-4 pt-2">
-              {[
-                { icon: "🔓", label: "Sem fidelidade" },
-                { icon: "💬", label: "Suporte WhatsApp" },
-                { icon: "👥", label: "+5000 clientes" },
-              ].map(({ icon, label }) => (
-                <div key={label} className="flex items-center gap-1">
-                  <span className="text-sm">{icon}</span>
-                  <span className="text-[9px] text-muted-foreground font-body">{label}</span>
+            ))}
+          </div>
+        </section>
+
+        {/* O que está incluso */}
+        <section className="space-y-4">
+          <h2 className="px-1 font-display text-2xl tracking-wide text-foreground">O QUE ESTÁ INCLUSO</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {FEATURES.map(({ icon: Icon, label, desc }) => (
+              <div key={label} className="glass-panel flex items-start gap-3 p-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-green-border bg-green-dim">
+                  <Icon className="w-5 h-5 text-primary" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold font-body text-foreground">{label}</p>
+                  <p className="text-xs font-body text-muted-foreground">{desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Aparelhos + custo total transparente */}
+        <section className="grid gap-8 lg:grid-cols-2">
+          <div className="space-y-4">
+            <h2 className="px-1 font-display text-2xl tracking-wide text-foreground">ASSISTA ONDE QUISER</h2>
+            <p className="px-1 text-sm font-body text-muted-foreground">
+              Escolha o aparelho: cada assinatura funciona em 1 dispositivo.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {DEVICES.map(({ icon: Icon, label }) => (
+                <div key={label} className="glass-panel flex items-center gap-2 px-4 py-3">
+                  <Icon className="w-4 h-4 text-primary" aria-hidden="true" />
+                  <span className="text-sm font-body font-semibold text-foreground">{label}</span>
                 </div>
               ))}
             </div>
-          </div>
-        </section>
-
-        {/* What's Included */}
-        <section className="space-y-3">
-          <h2 className="font-display text-xl text-foreground tracking-wide px-1">O QUE ESTÁ INCLUSO</h2>
-          <div className="grid grid-cols-1 gap-2.5">
-            {FEATURES.map(({ icon: Icon, label, desc }) => (
-              <div key={label} className="glass-panel p-4 flex items-start gap-3">
-                <div className="shrink-0 w-9 h-9 rounded-xl bg-green-dim border border-green-border flex items-center justify-center">
-                  <Icon className="w-4 h-4 text-primary" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-foreground font-body">{label}</p>
-                  <p className="text-[11px] text-muted-foreground font-body">{desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Devices */}
-        <section className="space-y-3">
-          <h2 className="font-display text-xl text-foreground tracking-wide px-1">ASSISTA ONDE QUISER</h2>
-          <p className="text-[11px] text-muted-foreground font-body px-1">
-            Escolha o aparelho: cada assinatura funciona em 1 dispositivo.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {DEVICES.map(({ icon: Icon, label }) => (
-              <div key={label} className="glass-panel px-4 py-2.5 flex items-center gap-2">
-                <Icon className="w-4 h-4 text-primary" />
-                <span className="text-xs font-body font-semibold text-foreground">{label}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Important Info */}
-        <section className="glass-panel p-4 border-amber-400/20 space-y-4">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-            <h3 className="text-sm font-bold text-foreground font-body">Informações importantes:</h3>
+            <p className="flex items-start gap-2 px-1 text-sm font-body text-foreground">
+              <BadgeCheck className="mt-0.5 w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
+              <span>Cada assinatura funciona em <strong>somente 1 dispositivo</strong>.</span>
+            </p>
           </div>
 
-          {/* 1 dispositivo */}
-          <div className="flex items-start gap-3 text-sm text-foreground font-body">
-            <span className="shrink-0 w-5 h-5 rounded bg-blue-500 text-white text-[10px] font-bold flex items-center justify-center">1</span>
-            <span>Cada assinatura funciona em <strong>somente 1 dispositivo</strong>.</span>
-          </div>
-
-          {/* Taxa */}
-          <div className="space-y-2">
-            <div className="flex items-start gap-3 text-sm text-foreground font-body">
-              <span className="shrink-0 w-5 h-5 rounded-full bg-blue-500/20 text-blue-400 text-[10px] font-bold flex items-center justify-center">i</span>
-              <span>Sobre a taxa de R$ 25/ano:</span>
+          <div className="glass-panel space-y-4 p-5">
+            <div className="flex items-center gap-2">
+              <Info className="w-5 h-5 shrink-0 text-primary" aria-hidden="true" />
+              <h3 className="text-base font-bold font-body text-foreground">Custo total, sem surpresa</h3>
             </div>
-
-            {/* Smart TV / Apple / Computador */}
-            <div className="ml-8 rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 space-y-1">
-              <p className="text-xs font-body text-foreground">
-                <span className="font-bold">🖥️ Smart TV, Apple ou Computador:</span> A loja de apps cobra <strong className="text-foreground">R$ 25/ano</strong> para ativar o player. Valor pago <strong className="text-primary">direto à loja</strong>, apenas 1x ao ano.
+            <p className="text-sm font-body text-muted-foreground">
+              A assinatura é <strong className="text-foreground">R$ 35/mês</strong>. Dependendo do
+              aparelho, a loja de apps cobra uma taxa anual do player:
+            </p>
+            <div className="space-y-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+              <p className="flex items-start gap-2 text-sm font-body text-foreground">
+                <Monitor className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>
+                  <strong>Smart TV, Apple ou Computador:</strong> a loja de apps cobra{" "}
+                  <strong>R$ 25/ano</strong> para ativar o player — valor pago{" "}
+                  <strong className="text-primary">direto à loja</strong>, apenas 1x ao ano.
+                </span>
               </p>
             </div>
-
-            {/* Android */}
-            <div className="ml-8 rounded-xl bg-primary/10 border border-primary/20 p-3 space-y-1">
-              <p className="text-xs font-body text-foreground">
-                <span className="font-bold">✅ Android (celular, tablet ou TV Box):</span> Não precisa pagar! Temos <strong className="text-primary">aplicativo próprio</strong> sem custos adicionais.
+            <div className="space-y-2 rounded-xl border border-primary/20 bg-primary/10 p-3">
+              <p className="flex items-start gap-2 text-sm font-body text-foreground">
+                <CheckCircle2 className="mt-0.5 w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>
+                  <strong>Android (celular, tablet ou TV Box):</strong> não precisa pagar!
+                  Temos <strong className="text-primary">aplicativo próprio</strong> sem custos adicionais.
+                </span>
               </p>
             </div>
           </div>
         </section>
 
-        {/* Referral */}
-        <section className="glass-panel p-5 space-y-3">
+        {/* Indicação */}
+        <section className="glass-panel space-y-4 p-5 sm:p-6">
           <div className="flex items-center gap-2">
-            <Gift className="w-5 h-5 text-primary" />
-            <h2 className="font-display text-xl text-foreground tracking-wide">VOCÊ TAMBÉM PODE GANHAR!</h2>
+            <Gift className="w-5 h-5 text-primary" aria-hidden="true" />
+            <h2 className="font-display text-2xl tracking-wide text-foreground">VOCÊ TAMBÉM PODE GANHAR!</h2>
           </div>
-          <p className="text-[11px] text-muted-foreground font-body">Após assinar, você recebe seu link exclusivo e ganha:</p>
-          <div className="grid grid-cols-3 gap-2">
-            {REFERRAL_TIERS.map(({ nth, label, reward, emoji, color }) => (
-              <div key={nth} className="text-center p-3 rounded-xl bg-surface-2 border border-border">
-                <p className="text-2xl mb-1">{emoji}</p>
-                <p className="text-xs font-bold text-foreground font-body">{nth} {label}</p>
-                <p className={`text-xs font-bold mt-1 font-body ${color}`}>{reward}</p>
+          <p className="text-sm font-body text-muted-foreground">Após assinar, você recebe seu link exclusivo e ganha:</p>
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            {REFERRAL_TIERS.map(({ nth, label, reward, icon: Icon, color }) => (
+              <div key={nth} className="rounded-xl border border-border bg-surface-2 p-4 text-center">
+                <Icon className={`mx-auto mb-2 h-7 w-7 ${color}`} aria-hidden="true" />
+                <p className="text-sm font-bold font-body text-foreground">{nth} {label}</p>
+                <p className={`mt-1 text-sm font-bold font-body ${color}`}>{reward}</p>
               </div>
             ))}
           </div>
         </section>
 
         {/* FAQ */}
-        <section className="space-y-3">
-          <h2 className="font-display text-xl text-foreground tracking-wide px-1">PERGUNTAS FREQUENTES</h2>
-          <div className="glass-panel p-4">
+        <section className="mx-auto w-full max-w-3xl space-y-4">
+          <h2 className="px-1 text-center font-display text-2xl tracking-wide text-foreground">PERGUNTAS FREQUENTES</h2>
+          <div className="glass-panel p-4 sm:p-5">
             <Accordion type="single" collapsible className="w-full">
               {FAQ_ITEMS.map(({ q, a }, i) => (
                 <AccordionItem key={i} value={`faq-${i}`} className="border-border/30">
-                  <AccordionTrigger className="text-sm font-body text-foreground hover:no-underline py-3">
+                  <AccordionTrigger className="min-h-[48px] py-3 text-left text-base font-body text-foreground hover:no-underline">
                     {q}
                   </AccordionTrigger>
-                  <AccordionContent className="text-[12px] text-muted-foreground font-body">
+                  <AccordionContent className="text-sm font-body text-muted-foreground">
                     {a}
                   </AccordionContent>
                 </AccordionItem>
@@ -441,31 +582,72 @@ const Assinar = () => {
           </div>
         </section>
 
-        {/* Final CTA */}
-        <section className="glass-panel p-6 text-center space-y-4 border-primary/20">
-          <h2 className="font-display text-2xl text-foreground tracking-wide">COMECE AGORA</h2>
-          <p className="text-xs text-muted-foreground font-body">
-            Qualidade, variedade e economia em um só lugar.<br />
-            Acesso imediato após a confirmação do pagamento.<br />
+        {/* CTA final — com botão (lote 1) */}
+        <section className="glass-panel space-y-4 border-primary/20 p-6 text-center sm:p-8">
+          <h2 className="font-display text-3xl tracking-wide text-foreground">COMECE AGORA</h2>
+          <p className="mx-auto max-w-xl text-sm font-body text-muted-foreground">
+            Qualidade, variedade e economia em um só lugar.
+            Acesso imediato após a confirmação do pagamento.
             Ou comece pelo teste grátis de 3 horas.
           </p>
-          <div className="flex items-center justify-center gap-4 pt-1">
+          <div className="flex flex-col justify-center gap-3 sm:flex-row">
+            <a
+              href={ctaUrl}
+              onClick={() => trackCta("final")}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={primaryCtaClass}
+            >
+              <MessageCircle className="w-5 h-5" />
+              Assinar agora · R$ 35/mês
+            </a>
+            <a
+              href={testeUrl}
+              onClick={() => trackCta("teste")}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={secondaryCtaClass}
+            >
+              <Gift className="w-5 h-5" />
+              Pedir teste grátis
+            </a>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 pt-1">
             {[
-              { icon: "🔓", label: "Sem fidelidade" },
-              { icon: "⚡", label: "Ativação rápida" },
-              { icon: "❌", label: "Cancele quando quiser" },
-            ].map(({ icon, label }) => (
-              <div key={label} className="flex items-center gap-1">
-                <span className="text-sm">{icon}</span>
-                <span className="text-[9px] text-muted-foreground font-body">{label}</span>
-              </div>
+              { icon: LockOpen, label: "Sem fidelidade" },
+              { icon: Zap, label: "Ativação rápida" },
+              { icon: MessageCircle, label: "Suporte WhatsApp" },
+            ].map(({ icon: Icon, label }) => (
+              <span key={label} className="flex items-center gap-1.5 text-xs font-body text-muted-foreground">
+                <Icon className="w-4 h-4 text-primary" aria-hidden="true" />
+                {label}
+              </span>
             ))}
           </div>
         </section>
 
-        {/* Footer */}
-        <footer className="pt-4 pb-8 text-center" style={{ paddingBottom: "max(2rem, env(safe-area-inset-bottom, 2rem))" }}>
-          <p className="text-[10px] text-muted-foreground/30 font-body">
+        {/* Rodapé com links */}
+        <footer
+          className="space-y-3 pt-2 text-center"
+          style={{ paddingBottom: "max(2rem, env(safe-area-inset-bottom, 2rem))" }}
+        >
+          <nav className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2" aria-label="Links do site">
+            <Link to="/" className="flex min-h-[44px] items-center text-sm font-body text-muted-foreground hover:text-foreground">
+              Programação esportiva
+            </Link>
+            <Link to="/filmes-e-series" className="flex min-h-[44px] items-center text-sm font-body text-muted-foreground hover:text-foreground">
+              Filmes e Séries
+            </Link>
+            <a
+              href={WA_LINK("Olá! Preciso de ajuda com o Brito Solutions TV 📺")}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-[44px] items-center text-sm font-body text-muted-foreground hover:text-foreground"
+            >
+              Suporte no WhatsApp
+            </a>
+          </nav>
+          <p className="text-xs font-body text-muted-foreground/60">
             © {new Date().getFullYear()} Brito Solutions TV
           </p>
         </footer>
@@ -473,7 +655,7 @@ const Assinar = () => {
 
       {/* Sticky CTA */}
       <div
-        className={`fixed bottom-0 left-0 right-0 z-50 bg-background/90 backdrop-blur-xl border-t border-border/10 px-4 py-3 transition-all duration-300 ${showSticky ? "translate-y-0 opacity-100" : "translate-y-full opacity-0 pointer-events-none"}`}
+        className={`fixed bottom-0 left-0 right-0 z-50 border-t border-border/10 bg-background/90 px-4 py-3 backdrop-blur-xl transition-all duration-300 ${showSticky ? "translate-y-0 opacity-100" : "translate-y-full opacity-0 pointer-events-none"}`}
         style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom, 0.75rem))" }}
       >
         <a
@@ -481,9 +663,9 @@ const Assinar = () => {
           onClick={() => trackCta("sticky")}
           target="_blank"
           rel="noopener noreferrer"
-          className="max-w-lg mx-auto w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground font-bold text-sm px-6 py-3 rounded-full hover:brightness-110 transition-all shadow-lg shadow-primary/25 min-h-[48px]"
+          className="mx-auto flex min-h-[52px] w-full max-w-xl items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-base font-bold text-primary-foreground shadow-lg shadow-primary/25 transition-all hover:brightness-110"
         >
-          <MessageCircle className="w-4 h-4" />
+          <MessageCircle className="w-5 h-5" />
           Assinar agora · R$ 35/mês
         </a>
       </div>
