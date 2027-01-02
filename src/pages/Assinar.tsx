@@ -8,6 +8,7 @@ import {
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useSettings } from "@/hooks/useSettings";
 import { parseAssinarChannels, type AssinarChannelTile } from "@/lib/assinarChannels";
+import { waLink } from "@/lib/whatsapp";
 import { track } from "@/lib/analytics";
 import { ROUTE_META, useRouteMeta } from "@/lib/routeMeta";
 import logo from "@/assets/canal_do_brito_logo.png";
@@ -109,8 +110,7 @@ const ChannelTileImg = ({ item }: { item: ChannelTileItem }) => {
   );
 };
 
-const WA_NUMBER = "5511940759046";
-const WA_LINK = (msg: string) => `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(msg)}`;
+// Destino dos CTAs: fonte única em lib/whatsapp (número do dono).
 
 const FEATURES = [
   { icon: Tv, label: "Canais ao vivo", desc: "5.000+ canais nacionais e internacionais" },
@@ -201,11 +201,11 @@ const Assinar = () => {
   }, []);
 
   const ctaUrl = useMemo(
-    () => WA_LINK("Olá! Quero assinar o plano Brito Solutions TV 📺"),
+    () => waLink("Olá! Quero assinar o plano Brito Solutions TV 📺"),
     [],
   );
   const testeUrl = useMemo(
-    () => WA_LINK("Olá! Quero o teste grátis de 3 horas do Brito Solutions TV 📺"),
+    () => waLink("Olá! Quero o teste grátis de 3 horas do Brito Solutions TV 📺"),
     [],
   );
 
@@ -639,7 +639,7 @@ const Assinar = () => {
               Filmes e Séries
             </Link>
             <a
-              href={WA_LINK("Olá! Preciso de ajuda com o Brito Solutions TV 📺")}
+              href={waLink("Olá! Preciso de ajuda com o Brito Solutions TV 📺")}
               target="_blank"
               rel="noopener noreferrer"
               className="flex min-h-[44px] items-center text-sm font-body text-muted-foreground hover:text-foreground"
