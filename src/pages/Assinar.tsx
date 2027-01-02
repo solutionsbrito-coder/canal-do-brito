@@ -1,13 +1,19 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft, Tv, Film, Trophy, Star, Smartphone, Monitor, Tablet, Laptop,
   Zap, CheckCircle2, Gift, MessageCircle, Coins, LockOpen, Users, Info,
-  Download, PlayCircle, BadgeCheck,
+  Download, PlayCircle, BadgeCheck, Search,
 } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useSettings } from "@/hooks/useSettings";
-import { parseAssinarChannels, type AssinarChannelTile } from "@/lib/assinarChannels";
+import {
+  parseAssinarChannels,
+  enrichTilesWithResolver,
+  filterAssinarTiles,
+  type AssinarChannelTile,
+} from "@/lib/assinarChannels";
+import { useChannelMappings } from "@/hooks/useChannelMappings";
 import { waLink } from "@/lib/whatsapp";
 import { track } from "@/lib/analytics";
 import { ROUTE_META, useRouteMeta } from "@/lib/routeMeta";
@@ -72,11 +78,7 @@ const DEFAULT_TV_CHANNELS: ChannelTileItem[] = [
   tile("YouTube", youtubeLogo),
 ];
 
-const buildMarqueeItems = (channels: ChannelTileItem[]) => {
-  const base = [...STREAMING_APPS, ...channels];
-  // Exatamente 2 cópias — necessário para o keyframe translateX(-50%) fazer loop perfeito sem saltos.
-  return [...base, ...base];
-};
+type ShowcaseItem = ChannelTileItem & { kind: "streaming" | "canal" };
 
 /**
  * Logo do tile; se a informada no admin falhar (404), cai para o
@@ -119,12 +121,48 @@ const FEATURES = [
   { icon: Star, label: "Conteúdo Premium", desc: "HBO Max, Paramount+, Starz, Apple TV+" },
 ];
 
+/**
+ * Seletor de aparelho (lote 3): só fatos já ditos na página/FAQ e as
+ * rotas de ativação que o dono já usa (Android: MAC e QR Code).
+ * Nome de aplicativo e passo a passo completo NÃO são inventados —
+ * falta o dono informar para detalhar (declarado no PR).
+ */
 const DEVICES = [
-  { icon: Monitor, label: "Smart TV" },
-  { icon: Smartphone, label: "Celular" },
-  { icon: Tablet, label: "Tablet" },
-  { icon: Tv, label: "TV Box" },
-  { icon: Laptop, label: "PC / Notebook" },
+  {
+    id: "smart-tv",
+    icon: Monitor,
+    label: "Smart TV",
+    detail:
+      "Você recebe o acesso e instala com o nosso suporte pelo WhatsApp. Na Smart TV, a loja de apps cobra R$ 25/ano para ativar o player — pago direto à loja, 1x ao ano.",
+  },
+  {
+    id: "celular",
+    icon: Smartphone,
+    label: "Celular",
+    detail:
+      "Android ou iPhone. No Android temos aplicativo próprio, sem custo adicional, com ativação por MAC ou QR Code. Você recebe o acesso e instala com o nosso suporte pelo WhatsApp.",
+  },
+  {
+    id: "tablet",
+    icon: Tablet,
+    label: "Tablet",
+    detail:
+      "Android ou iPad. No Android temos aplicativo próprio, sem custo adicional. Você recebe o acesso e instala com o nosso suporte pelo WhatsApp.",
+  },
+  {
+    id: "tv-box",
+    icon: Tv,
+    label: "TV Box / Fire Stick",
+    detail:
+      "TV Box Android ou Fire Stick. No Android temos aplicativo próprio, sem custo adicional, com ativação por MAC ou QR Code e suporte na instalação pelo WhatsApp.",
+  },
+  {
+    id: "pc",
+    icon: Laptop,
+    label: "PC / Notebook",
+    detail:
+      "Você recebe o acesso e instala com o nosso suporte pelo WhatsApp. No computador, a loja de apps cobra R$ 25/ano para ativar o player — pago direto à loja, 1x ao ano.",
+  },
 ];
 
 const STEPS = [
@@ -163,32 +201,47 @@ const FAQ_ITEMS = [
 
 const Assinar = () => {
   const { data: settings } = useSettings();
+  const { data: channelMappings } = useChannelMappings();
 
   // Contrato do admin: itens { name, domain, localLogo } em tv_channels.
   // A resolução (localLogo/domain/defaults) vive em lib/assinarChannels.
   // Sem fallback de marca: canal desconhecido vira tile neutro.
+  // Seleção de canais: lista do dono (tv_channels ou defaults).
+  // Logos: fonte única = resolver de canais (mappings), com as fontes
+  // antigas só como fallback (lote 3 — vitrine viva).
   const tvChannels = useMemo<ChannelTileItem[]>(
-    () => parseAssinarChannels(settings?.tv_channels, DEFAULT_TV_CHANNELS),
-    [settings?.tv_channels],
+    () =>
+      enrichTilesWithResolver(
+        parseAssinarChannels(settings?.tv_channels, DEFAULT_TV_CHANNELS),
+        channelMappings,
+      ),
+    [settings?.tv_channels, channelMappings],
   );
 
-  const marqueeItems = useMemo(() => buildMarqueeItems(tvChannels), [tvChannels]);
+  const showcase = useMemo<ShowcaseItem[]>(
+    () => [
+      ...STREAMING_APPS.map((t) => ({ ...t, kind: "streaming" as const })),
+      ...tvChannels.map((t) => ({ ...t, kind: "canal" as const })),
+    ],
+    [tvChannels],
+  );
+  const [showcaseQuery, setShowcaseQuery] = useState("");
+  const [showcaseKind, setShowcaseKind] = useState<"todos" | "streaming" | "canal">("todos");
+  const visibleShowcase = useMemo(
+    () =>
+      filterAssinarTiles(
+        showcaseKind === "todos"
+          ? showcase
+          : showcase.filter((t) => t.kind === showcaseKind),
+        showcaseQuery,
+      ),
+    [showcase, showcaseKind, showcaseQuery],
+  );
+  const [selectedDevice, setSelectedDevice] = useState(DEVICES[0].id);
+  const activeDevice = DEVICES.find((d) => d.id === selectedDevice) ?? DEVICES[0];
 
-  const trackRef = useRef<HTMLDivElement>(null);
   const pricingRef = useRef<HTMLDivElement>(null);
-  const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showSticky, setShowSticky] = useState(false);
-
-  const pauseMarquee = useCallback(() => {
-    if (resumeTimer.current) clearTimeout(resumeTimer.current);
-    trackRef.current?.classList.add("paused");
-  }, []);
-
-  const resumeMarquee = useCallback(() => {
-    resumeTimer.current = setTimeout(() => {
-      trackRef.current?.classList.remove("paused");
-    }, 2000);
-  }, []);
 
   useEffect(() => {
     if (!pricingRef.current) return;
@@ -417,27 +470,82 @@ const Assinar = () => {
               +10.000 títulos
             </span>
           </div>
-          <div
-            className="overflow-hidden marquee-container marquee-mask"
-            role="region"
-            aria-label="Plataformas e canais inclusos"
-            onTouchStart={pauseMarquee}
-            onTouchEnd={resumeMarquee}
-            onMouseEnter={pauseMarquee}
-            onMouseLeave={resumeMarquee}
-          >
-            <div ref={trackRef} className="marquee-track flex gap-3 w-max">
-              {marqueeItems.map((item, i) => (
-                <div key={`tile-${item.name}-${i}`} className="flex shrink-0 flex-col items-center gap-2">
-                  <div className="relative flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white shadow-[0_4px_12px_-6px_rgba(0,0,0,0.6)] sm:h-20 sm:w-20">
-                    <ChannelTileImg item={item} />
-                  </div>
-                  <span className="w-[72px] text-center text-xs font-body font-semibold leading-tight text-muted-foreground sm:w-20">
-                    {item.name}
-                  </span>
-                </div>
-              ))}
+          {/* Grade buscável (lote 3): substitui o marquee — o visitante
+              procura o canal dele em vez de esperar o letreiro passar. */}
+          <div className="space-y-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <label className="relative flex-1">
+                <span className="sr-only">Buscar canal ou plataforma</span>
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={showcaseQuery}
+                  onChange={(e) => setShowcaseQuery(e.target.value)}
+                  placeholder="Buscar canal ou plataforma…"
+                  className="min-h-[48px] w-full rounded-full border border-border bg-surface-2 py-3 pl-11 pr-4 text-base font-body text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </label>
+              <div className="flex gap-2" role="group" aria-label="Filtrar vitrine">
+                {(
+                  [
+                    { id: "todos", label: "Todos" },
+                    { id: "streaming", label: "Streaming" },
+                    { id: "canal", label: "Canais" },
+                  ] as const
+                ).map(({ id, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={showcaseKind === id}
+                    onClick={() => setShowcaseKind(id)}
+                    className={`min-h-[44px] rounded-full px-4 py-2 text-sm font-body font-bold transition-colors ${
+                      showcaseKind === id
+                        ? "bg-primary text-primary-foreground"
+                        : "border border-border text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
+            {visibleShowcase.length > 0 ? (
+              <ul
+                className="grid grid-cols-4 gap-3 sm:grid-cols-5 lg:grid-cols-8"
+                aria-label="Plataformas e canais inclusos"
+              >
+                {visibleShowcase.map((item) => (
+                  <li
+                    key={`${item.kind}-${item.name}`}
+                    className="flex flex-col items-center gap-2"
+                  >
+                    <div className="relative flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white shadow-[0_4px_12px_-6px_rgba(0,0,0,0.6)] sm:h-20 sm:w-20">
+                      <ChannelTileImg item={item} />
+                    </div>
+                    <span className="w-[72px] text-center text-xs font-body font-semibold leading-tight text-muted-foreground sm:w-20">
+                      {item.name}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="py-6 text-center text-sm font-body text-muted-foreground">
+                Nenhum canal ou plataforma com esse nome na vitrine.{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowcaseQuery("");
+                    setShowcaseKind("todos");
+                  }}
+                  className="min-h-[44px] font-bold text-primary underline-offset-2 hover:underline"
+                >
+                  Limpar busca
+                </button>
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
             {[
@@ -500,13 +608,41 @@ const Assinar = () => {
             <p className="px-1 text-sm font-body text-muted-foreground">
               Escolha o aparelho: cada assinatura funciona em 1 dispositivo.
             </p>
-            <div className="flex flex-wrap gap-2">
-              {DEVICES.map(({ icon: Icon, label }) => (
-                <div key={label} className="glass-panel flex items-center gap-2 px-4 py-3">
-                  <Icon className="w-4 h-4 text-primary" aria-hidden="true" />
-                  <span className="text-sm font-body font-semibold text-foreground">{label}</span>
-                </div>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Escolher aparelho">
+              {DEVICES.map(({ id, icon: Icon, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={selectedDevice === id}
+                  onClick={() => setSelectedDevice(id)}
+                  className={`flex min-h-[48px] items-center gap-2 rounded-full px-4 py-3 text-sm font-body font-semibold transition-colors ${
+                    selectedDevice === id
+                      ? "bg-primary text-primary-foreground"
+                      : "glass-panel text-foreground hover:border-primary/40"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" aria-hidden="true" />
+                  {label}
+                </button>
               ))}
+            </div>
+            <div className="glass-panel space-y-3 p-5" aria-live="polite">
+              <p className="text-base font-bold font-body text-foreground">
+                No {activeDevice.label.toLowerCase().startsWith("pc") ? "PC / Notebook" : activeDevice.label}
+              </p>
+              <p className="text-sm font-body text-muted-foreground">{activeDevice.detail}</p>
+              <a
+                href={waLink(
+                  `Olá! Quero o teste grátis de 3 horas do Brito Solutions TV 📺 Meu aparelho é ${activeDevice.label}.`,
+                )}
+                onClick={() => trackCta("teste-aparelho")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-primary/50 px-6 py-3 text-base font-bold text-primary transition-all hover:bg-primary/10"
+              >
+                <Gift className="w-5 h-5" />
+                Pedir teste para este aparelho
+              </a>
             </div>
             <p className="flex items-start gap-2 px-1 text-sm font-body text-foreground">
               <BadgeCheck className="mt-0.5 w-4 h-4 shrink-0 text-primary" aria-hidden="true" />

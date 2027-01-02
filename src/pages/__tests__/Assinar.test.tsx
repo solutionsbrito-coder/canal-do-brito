@@ -15,6 +15,10 @@ vi.mock("@/hooks/useSettings", () => ({
   useSettings: () => ({ data: undefined }),
 }));
 
+vi.mock("@/hooks/useChannelMappings", () => ({
+  useChannelMappings: () => ({ data: undefined }),
+}));
+
 vi.mock("@/lib/analytics", () => ({
   track: trackMock,
 }));
@@ -132,5 +136,37 @@ describe("Assinar — lote teste 3h / 1 dispositivo / sem contagem", () => {
     expect(container.textContent).not.toMatch(/SEM LIMITES/);
     expect(container.textContent).toMatch(/ACESSE TUDO EM UM SÓ LUGAR/);
     expect(container.textContent).toMatch(/ASSISTA TUDO EM UM SÓ LUGAR/);
+  });
+  it("grade buscável: busca sem acento, filtro e estado vazio (lote 3)", () => {
+    renderAssinar();
+    const busca = screen.getByPlaceholderText(/Buscar canal ou plataforma/);
+    fireEvent.change(busca, { target: { value: "caze" } });
+    expect(screen.getByText("CazéTV")).toBeInTheDocument();
+    expect(screen.queryByText("Netflix")).toBeNull();
+    fireEvent.change(busca, { target: { value: "canal-que-nao-existe" } });
+    expect(screen.getByText(/Nenhum canal ou plataforma/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Limpar busca" }));
+    expect(screen.getByText("Netflix")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Streaming" }));
+    expect(screen.getByText("HBO Max")).toBeInTheDocument();
+    expect(screen.queryByText("CazéTV")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Canais" }));
+    expect(screen.getByText("CazéTV")).toBeInTheDocument();
+    expect(screen.queryByText("Netflix")).toBeNull();
+  });
+
+  it("seletor de aparelho mostra caminho honesto e CTA do teste (lote 3)", () => {
+    renderAssinar();
+    // padrão: Smart TV com taxa da loja declarada
+    expect(screen.getByText(/No Smart TV/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Celular/ }));
+    expect(screen.getByText(/ativação por MAC ou QR Code/)).toBeInTheDocument();
+    const cta = screen.getByRole("link", { name: /Pedir teste para este aparelho/ });
+    expect(cta.getAttribute("href")).toMatch(/^https:\/\/wa\.me\/5511940759046\?text=/);
+    expect(decodeURIComponent(cta.getAttribute("href") ?? "")).toContain("Meu aparelho é Celular");
+    fireEvent.click(cta);
+    expect(trackMock).toHaveBeenCalledWith("assinar_cta_click", {
+      placement: "teste-aparelho",
+    });
   });
 });
