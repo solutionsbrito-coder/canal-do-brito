@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import {
   Copy, Check, MessageCircle, Link2, FileText, AlertTriangle,
-  CheckCircle2, Tv, ChevronDown, ChevronUp, Calendar, ExternalLink,
+  CheckCircle2, Tv, ChevronDown, ChevronUp, Calendar, ExternalLink, Presentation,
 } from "lucide-react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -24,6 +24,12 @@ import { useShareLandingCounts } from "@/hooks/useShareLandingCounts";
 import { useActiveNewsReleases } from "@/hooks/useNewsReleases";
 import { prepareGames } from "@/lib/whatsappFormats";
 import { buildReadyTexts, type ReadyText } from "@/components/admin/whatsapp/readyTexts";
+import {
+  APRESENTACAO_CAMPAIGN,
+  APRESENTACAO_CONTENT,
+  buildApresentacaoLink,
+  buildApresentacaoMessage,
+} from "@/lib/apresentacao";
 
 type DeepTab = PublicTab;
 
@@ -100,6 +106,62 @@ const MessageCard = ({ template, siteUrl, accessCount }: { template: ReadyText; 
           <MessageCircle className="h-3.5 w-3.5" />
           Enviar
         </Button>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Apresentação do serviço (Assinar lote 4): mensagem pronta + link
+ * rastreado /s/assinar?c=apresentacao para o dono copiar e colar para o
+ * cliente. Copiar é manual — nada é enviado automaticamente. Os acessos
+ * pelo link (landing_with_utm, utm_content=apresentacao) aparecem aqui
+ * em 7 dias e no Analytics (campanha share-assinar).
+ */
+const PresentationCard = ({ siteUrl, accessCount }: { siteUrl: string; accessCount?: number }) => {
+  const link = buildApresentacaoLink(siteUrl);
+  const message = buildApresentacaoMessage(siteUrl);
+  const shareMeta: ShareProps = {
+    surface: "admin-whatsapp-apresentacao",
+    tab: null,
+    utm_campaign: APRESENTACAO_CAMPAIGN,
+    utm_content: APRESENTACAO_CONTENT,
+    action: "copy",
+  };
+  return (
+    <div className="glass-panel rounded-xl p-3 sm:p-4 space-y-3 min-w-0">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-sm font-bold text-foreground">📺 Apresentação do serviço</span>
+        <div className="flex items-center gap-1.5">
+          {typeof accessCount === "number" && accessCount > 0 && (
+            <span className="text-[9px] font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded px-1.5 py-0.5">
+              {accessCount} acesso{accessCount === 1 ? "" : "s"} (7 dias)
+            </span>
+          )}
+          <span className="text-[9px] text-muted-foreground/70 bg-background/50 rounded px-1.5 py-0.5">
+            Abre: Assinar
+          </span>
+        </div>
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        Copie e cole no WhatsApp do cliente. O link abre a página Assinar
+        (teste grátis de 3 horas, R$ 35/mês) e os acessos por ele são
+        contados aqui.
+      </p>
+      <pre className="text-[11px] text-muted-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed bg-background/50 rounded-lg p-3 max-h-[220px] overflow-y-auto">
+        {message}
+      </pre>
+      <div className="flex gap-2 flex-wrap sm:flex-nowrap">
+        <CopyButton
+          text={message}
+          label="Copiar apresentação"
+          onAfterCopy={() => trackShare(shareMeta)}
+        />
+        <CopyButton
+          text={link}
+          label="Copiar só o link"
+          onAfterCopy={() => trackShare(shareMeta)}
+        />
       </div>
     </div>
   );
@@ -292,7 +354,7 @@ const AdminWhatsApp = () => {
 
   // Access counts (last 7d) for quick links + templates
   const trackedContents = useMemo(() => [
-    "quick-novidades", "quick-schedule",
+    "quick-novidades", "quick-schedule", APRESENTACAO_CONTENT,
     ...templates.map((t) => `tpl-${t.id}`),
   ], [templates]);
   const { counts: landingCounts } = useShareLandingCounts(trackedContents, 7);
@@ -380,6 +442,20 @@ const AdminWhatsApp = () => {
             <MessageCard key={t.id} template={t} siteUrl={siteUrl} accessCount={landingCounts[`tpl-${t.id}`] ?? 0} />
           ))}
         </div>
+      </div>
+
+      {/* Apresentação do serviço (Assinar lote 4) */}
+      <div className="admin-stagger-3">
+        <div className="flex items-center gap-2 mb-1">
+          <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20">
+            <Presentation className="h-4 w-4 text-primary" />
+          </div>
+          <span className="text-sm font-bold text-foreground">Apresentar o serviço</span>
+        </div>
+        <p className="text-[11px] text-muted-foreground mb-3">
+          Mensagem pronta para mostrar a TV completa ao cliente, com link rastreado para a página Assinar.
+        </p>
+        <PresentationCard siteUrl={siteUrl} accessCount={landingCounts[APRESENTACAO_CONTENT] ?? 0} />
       </div>
 
       {/* Custom Message */}

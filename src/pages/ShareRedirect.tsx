@@ -11,7 +11,13 @@ const CONTENT_RE = /^[a-z0-9-]{1,80}$/;
  * Keeps shared links short and clean while preserving CTR/engagement analytics.
  * A atribuição vai para a chave unificada de analytics.ts (storeAttribution);
  * antes ia para uma chave própria que ninguém lia e o funil subcontava.
+ *
+ * Slug especial "assinar" (lote 4): não é aba pública (PublicTab), é a
+ * página de vendas /assinar. O link de apresentação do admin
+ * (/s/assinar?c=apresentacao) cai aqui e é medido como
+ * utm_campaign=share-assinar — resolvido em código, sem dado em produção.
  */
+const ASSINAR_SLUG = "assinar";
 export default function ShareRedirect() {
   const { slug = "" } = useParams<{ slug: string }>();
   const [params] = useSearchParams();
@@ -19,6 +25,7 @@ export default function ShareRedirect() {
   const content = CONTENT_RE.test(rawContent) ? rawContent : null;
 
   const target = useMemo(() => {
+    if (slug.toLowerCase() === ASSINAR_SLUG) return "/assinar";
     const tab = SLUG_TO_TAB[slug.toLowerCase()];
     if (!tab) return "/";
     // Preserva ?date=YYYY-MM-DD para o link abrir no dia certo (não em "Hoje").
@@ -28,8 +35,9 @@ export default function ShareRedirect() {
   }, [slug, params]);
 
   useEffect(() => {
+    const isAssinar = slug.toLowerCase() === ASSINAR_SLUG;
     const tab = SLUG_TO_TAB[slug.toLowerCase()];
-    if (!tab) {
+    if (!tab && !isAssinar) {
       if (import.meta.env.DEV) console.warn(`[ShareRedirect] Unknown slug: "${slug}" — redirecting to /`);
       track("landing_with_unknown_slug", {
         slug,
@@ -38,7 +46,8 @@ export default function ShareRedirect() {
       });
       return;
     }
-    const tabSlug = TAB_SLUGS[tab];
+    // tab só é undefined no slug assinar (tratado acima); no ramo else existe.
+    const tabSlug = isAssinar ? ASSINAR_SLUG : TAB_SLUGS[tab!];
     const utms = {
       utm_source: "whatsapp",
       utm_medium: "status",
@@ -47,7 +56,7 @@ export default function ShareRedirect() {
     };
     const payload = {
       ...utms,
-      tab,
+      tab: isAssinar ? ASSINAR_SLUG : tab,
       tab_slug: tabSlug,
       referrer: document.referrer || null,
       landing_path: `/${tabSlug}`,
