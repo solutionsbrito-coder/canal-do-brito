@@ -60,6 +60,10 @@ vi.mock("@/hooks/useDailyGames", () => ({
 vi.mock("@/hooks/useRealtimeDailyGames", () => ({
   useRealtimeDailyGames: () => undefined,
 }));
+vi.mock("@/hooks/useBanners", () => ({
+  // Sem banner de campanha: home fica como estava (PremiumCTA visível).
+  useBannersByCategory: () => ({ data: undefined }),
+}));
 vi.mock("@/hooks/useMeuCanal", () => ({
   useMeuCanal: () => ({
     prefs: { teams: [], sports: [], competitions: [] },

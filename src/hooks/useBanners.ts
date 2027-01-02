@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
+export { isBannerVisibleNow, selectHomeCampaignBanners } from "@/lib/bannerCampaign";
+
 export type BannerCategory =
   | "cover" | "football" | "basketball" | "ufc" | "other_sports" | "football_guide"
   | "athletics" | "motorsport" | "tennis" | "volleyball" | "futsal" | "boxing"
@@ -10,6 +12,8 @@ export type BannerCategory =
 export interface Banner {
   id: string;
   image_url: string;
+  /** Destino do clique (migration 0005); null/ausente = /assinar. */
+  link_url: string | null;
   title: string | null;
   category: BannerCategory;
   active: boolean;
@@ -163,7 +167,7 @@ export const useAllBanners = (category?: BannerCategory) =>
 export const useCreateBanner = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (banner: { image_url: string; title?: string; category: BannerCategory; sort_order?: number; publish_at?: string; active?: boolean }) => {
+    mutationFn: async (banner: { image_url: string; link_url?: string; title?: string; category: BannerCategory; sort_order?: number; publish_at?: string; active?: boolean; expires_at?: string }) => {
       const { error } = await supabase.from("banners").insert(banner as any);
       if (error) throw error;
     },

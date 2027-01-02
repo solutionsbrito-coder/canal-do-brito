@@ -127,6 +127,7 @@ export type Database = {
           expires_at: string | null
           id: string
           image_url: string
+          link_url: string | null
           publish_at: string | null
           sort_order: number
           title: string | null
@@ -138,6 +139,7 @@ export type Database = {
           expires_at?: string | null
           id?: string
           image_url: string
+          link_url?: string | null
           publish_at?: string | null
           sort_order?: number
           title?: string | null
@@ -149,6 +151,7 @@ export type Database = {
           expires_at?: string | null
           id?: string
           image_url?: string
+          link_url?: string | null
           publish_at?: string | null
           sort_order?: number
           title?: string | null

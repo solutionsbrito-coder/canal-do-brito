@@ -322,6 +322,8 @@ export const DELIBERATE_ACTION_EVENTS: ReadonlySet<string> = new Set([
   // Clique num CTA da página Assinar: ação deliberada de quem chegou
   // pelo link de apresentação (/s/assinar?c=apresentacao).
   "assinar_cta_click",
+  // Clique no banner de campanha da home (destino padrão /assinar).
+  "banner_click",
 ]);
 
 export interface EngagementEventLike {
