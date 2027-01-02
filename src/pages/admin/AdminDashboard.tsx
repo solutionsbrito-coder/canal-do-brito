@@ -173,6 +173,19 @@ const AdminDashboard = () => {
       return [...(b.data ?? []), ...(g.data ?? []), ...(n.data ?? [])].map((r) => r.publish_at);
     },
   });
+  // Saúde do cron (E5): RPC admin-only cron_health(); erro vira item
+  // "não foi possível verificar" sem quebrar a faixa.
+  const { data: cronJobs, isError: cronError, refetch: refetchCron } = useQuery({
+    queryKey: ["cron_health"],
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("cron_health");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
   const { data: channelMappings } = useChannelMappings();
   const hoje = useMemo(() => {
     const liveCount = todayGames
@@ -195,9 +208,10 @@ const AdminDashboard = () => {
       liveCount,
       overdue: overduePublishAts ? countOverdueScheduled(overduePublishAts, Date.now()) : null,
       channelsWithoutLogo,
+      cron: cronError ? null : cronJobs,
       now: Date.now(),
     });
-  }, [todayGames, channelMappings, overduePublishAts]);
+  }, [todayGames, channelMappings, overduePublishAts, cronJobs, cronError]);
 
   return (
     <div className="space-y-6">
@@ -219,7 +233,7 @@ const AdminDashboard = () => {
               </span>
             )}
             <button
-              onClick={handleRetry}
+              onClick={() => { handleRetry(); refetchCron(); }}
               disabled={isFetching}
               className="p-1.5 rounded-lg hover:bg-white/[0.05] transition-colors disabled:opacity-60 min-h-11 min-w-11 flex items-center justify-center focus-visible:ring-2 focus-visible:ring-primary/40 outline-none"
               aria-label="Atualizar dados do dashboard"
@@ -241,7 +255,7 @@ const AdminDashboard = () => {
             {hoje.tudoOk ? "Tudo OK" : "Requer atenção"}
           </span>
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-5">
           {hoje.items.map((item) => {
             const Icon = HOJE_ICON[item.status];
             return (

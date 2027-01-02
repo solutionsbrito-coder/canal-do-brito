@@ -14,6 +14,36 @@ export type Database = {
   }
   public: {
     Tables: {
+      analytics_daily: {
+        Row: {
+          day: string
+          event: string
+          events: number
+          sessions: number
+          tab: string
+          utm_campaign: string
+          visitors: number
+        }
+        Insert: {
+          day: string
+          event: string
+          events: number
+          sessions: number
+          tab?: string
+          utm_campaign?: string
+          visitors: number
+        }
+        Update: {
+          day?: string
+          event?: string
+          events?: number
+          sessions?: number
+          tab?: string
+          utm_campaign?: string
+          visitors?: number
+        }
+        Relationships: []
+      }
       analytics_events: {
         Row: {
           created_at: string
@@ -862,6 +892,18 @@ export type Database = {
       }
       cleanup_job_logs: { Args: never; Returns: undefined }
       cleanup_old_manual_schedules: { Args: never; Returns: number }
+      cron_health: {
+        Args: never
+        Returns: {
+          active: boolean
+          jobname: string
+          last_error: string | null
+          last_run: string | null
+          last_status: string | null
+          minutes_since_last_run: number | null
+          schedule: string
+        }[]
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
