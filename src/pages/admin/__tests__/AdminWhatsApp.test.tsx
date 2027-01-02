@@ -65,6 +65,40 @@ describe("AdminWhatsApp", () => {
     expect(screen.getByRole("button", { name: "+2 dias" })).toBeInTheDocument();
   });
 
+  it("apresentação do serviço: mensagem pronta, link rastreado e copiar", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    render(<AdminWhatsApp />, { wrapper });
+    act(() => { vi.advanceTimersByTime(100); });
+
+    expect(screen.getByText("Apresentar o serviço")).toBeInTheDocument();
+    expect(screen.getByText("📺 Apresentação do serviço")).toBeInTheDocument();
+    // Prévia da mensagem com o link rastreado (siteUrl mockado).
+    expect(
+      screen.getByText(/https:\/\/example\.com\/s\/assinar\?c=apresentacao/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Teste grátis de 3 horas/)).toBeInTheDocument();
+
+    const copyBtn = screen.getByRole("button", { name: /Copiar apresentação/ });
+    expect(copyBtn.className).toContain("min-h-[44px]");
+    await act(async () => { fireEvent.click(copyBtn); });
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining("https://example.com/s/assinar?c=apresentacao"),
+    );
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining("R$ 35/mês, sem fidelidade"),
+    );
+
+    const copyLinkBtn = screen.getByRole("button", { name: /Copiar só o link/ });
+    await act(async () => { fireEvent.click(copyLinkBtn); });
+    expect(writeText).toHaveBeenLastCalledWith(
+      "https://example.com/s/assinar?c=apresentacao",
+    );
+  });
+
   it("switches selected day when chip clicked", () => {
     render(<AdminWhatsApp />, { wrapper });
     act(() => { vi.advanceTimersByTime(100); });

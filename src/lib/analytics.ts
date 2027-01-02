@@ -262,7 +262,7 @@ export function trackContentClick(props: ContentClickProps): void {
 
 export interface ShareProps {
   /** Where in the admin the share happened. */
-  surface: "admin-whatsapp-quick" | "admin-whatsapp-day" | "admin-whatsapp-template" | "admin-whatsapp-custom" | "admin-whatsapp-ab" | "admin-whatsapp-format";
+  surface: "admin-whatsapp-quick" | "admin-whatsapp-day" | "admin-whatsapp-template" | "admin-whatsapp-custom" | "admin-whatsapp-ab" | "admin-whatsapp-format" | "admin-whatsapp-apresentacao";
   /** Tab targeted by the shared link, if any. */
   tab?: PublicTab | null;
   /** utm_campaign that was embedded in the shared link, if any. */
@@ -319,6 +319,9 @@ export const DELIBERATE_ACTION_EVENTS: ReadonlySet<string> = new Set([
   "agenda_filter_sport",
   "agenda_search",
   "agenda_channels_expand",
+  // Clique num CTA da página Assinar: ação deliberada de quem chegou
+  // pelo link de apresentação (/s/assinar?c=apresentacao).
+  "assinar_cta_click",
 ]);
 
 export interface EngagementEventLike {
