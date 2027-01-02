@@ -161,7 +161,13 @@ const AdminSeries = () => {
         added_by: user?.id || null,
       });
       toast.success("Série adicionada!");
-    } catch (err: any) { toast.error(err.message); }
+    } catch (err: any) {
+      // E4: UNIQUE(tmdb_id) — corrida/lista velha cai aqui; duplicado não é erro cru.
+      if (err?.code === "23505") {
+        toast.info("Série já está no catálogo");
+        qc.invalidateQueries({ queryKey: ["featured_series"] });
+      } else { toast.error(err.message); }
+    }
     finally { setAddingId(null); }
   };
 
