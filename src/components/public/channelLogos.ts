@@ -13,7 +13,7 @@ import espnLogo from "@/assets/brand-logos/espn.png";
 import globoLogo from "@/assets/brand-logos/globo.png";
 import globoplayLogo from "@/assets/brand-logos/globoplay.png";
 import goatLogo from "@/assets/brand-logos/goat.png";
-import maxLogo from "@/assets/brand-logos/max.png";
+import hbomaxLogo from "@/assets/brand-logos/hbomax.svg";
 import nbalpLogo from "@/assets/brand-logos/nbaleaguepass.png";
 import netflixLogo from "@/assets/brand-logos/netflix.png";
 import nsportsLogo from "@/assets/brand-logos/nsports.png";
@@ -46,7 +46,7 @@ export const LOGO_REGISTRY: Record<string, LogoEntry> = {
   globo:      { src: globoLogo,      label: "Globo", lightChip: true },
   globoplay:  { src: globoplayLogo,  label: "Globoplay" },
   goat:       { src: goatLogo,       label: "Canal GOAT" },
-  max:        { src: maxLogo,        label: "Max / HBO" },
+  max:        { src: hbomaxLogo,     label: "HBO Max", lightChip: true },
   nbalp:      { src: nbalpLogo,      label: "NBA League Pass", lightChip: true },
   netflix:    { src: netflixLogo,    label: "Netflix" },
   nsports:    { src: nsportsLogo,    label: "NSports" },

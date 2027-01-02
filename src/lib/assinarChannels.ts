@@ -15,7 +15,9 @@ import { normalizeChannelName } from "@/components/public/channelLogos";
  *  3. default embutido com o mesmo nome (comparação normalizada, sem
  *     acento/caixa/espaço — "cazetv" acha "CazéTV");
  *  4. favicon do `domain` (prometido no texto de ajuda do admin);
- *  5. logo de fallback (Globo), como antes.
+ *  5. sem logo ("") — a página mostra tile neutro com o nome do canal.
+ *     Antes caía na logo da Globo: logo errada por design (auditoria
+ *     Assinar 02/01/2027, lote 1).
  */
 
 export type AssinarChannelInput = {
@@ -47,7 +49,7 @@ export function domainFaviconUrl(domain: string): string {
 export function resolveAssinarChannel(
   input: AssinarChannelInput,
   defaults: ReadonlyArray<{ name: string; logo: string }>,
-  fallbackLogo: string,
+  fallbackLogo = "",
 ): AssinarChannelTile | null {
   const name = (input?.name ?? "").trim();
   if (!name) return null;
@@ -55,14 +57,15 @@ export function resolveAssinarChannel(
   const byName = defaults.find(
     (d) => normalizeChannelName(d.name) === normalizeChannelName(name),
   );
-  const safeFallback = byName?.logo || fallbackLogo;
+  const safeFallback = byName?.logo || fallbackLogo || "";
 
   const logo =
     input.logo?.trim() ||
     input.localLogo?.trim() ||
     byName?.logo ||
     (input.domain?.trim() ? domainFaviconUrl(input.domain) : "") ||
-    fallbackLogo;
+    fallbackLogo ||
+    "";
 
   return { name, logo, fallbackLogo: safeFallback };
 }
@@ -74,7 +77,7 @@ export function resolveAssinarChannel(
 export function parseAssinarChannels(
   raw: string | null | undefined,
   defaults: ReadonlyArray<{ name: string; logo: string }>,
-  fallbackLogo: string,
+  fallbackLogo = "",
 ): AssinarChannelTile[] {
   const defaultTiles = defaults.map((d) => ({
     name: d.name,
