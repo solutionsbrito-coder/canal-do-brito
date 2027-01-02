@@ -39,6 +39,7 @@ import { useChannelMatchSuggestions, type ChannelMatchSuggestion } from "@/hooks
 import { ChannelLogoUpload } from "@/components/admin/ChannelLogoUpload";
 import { ChannelPreviewStage } from "@/components/admin/ChannelPreviewStage";
 import { ChannelAliasesEditor } from "@/components/admin/ChannelAliasesEditor";
+import { ChannelHistorySection } from "@/components/admin/ChannelHistorySection";
 import { ChannelMappingsBackup } from "@/components/admin/ChannelMappingsBackup";
 import { ChannelAliasHygiene } from "@/components/admin/ChannelAliasHygiene";
 import { ChannelBucketReport } from "@/components/admin/ChannelBucketReport";
@@ -1575,6 +1576,18 @@ const AdminCanaisLogos = () => {
                   Qualquer um desses nomes na programação vira o nome oficial acima.
                 </p>
               </div>
+            )}
+
+            {form.id && (
+              <ChannelHistorySection
+                channelId={form.id}
+                channelName={form.name}
+                aliasNames={Object.fromEntries(
+                  (allAliases ?? [])
+                    .filter((a) => a.mapping_id === form.id)
+                    .map((a) => [a.id, a.alias]),
+                )}
+              />
             )}
 
             {form.id && (rows?.length ?? 0) > 1 && (
