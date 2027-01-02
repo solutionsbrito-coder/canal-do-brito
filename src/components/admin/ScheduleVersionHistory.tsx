@@ -40,7 +40,7 @@ export function ScheduleVersionHistory() {
           {isError && <Button variant="ghost" size="sm" onClick={() => refetch()}>Tentar novamente</Button>}
         </div>
         <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-          Cada publicação salva uma cópia da programação. O olho mostra os jogos salvos na versão; Restaurar substitui os jogos atuais daquelas datas pelos jogos da versão — serve para desfazer uma publicação errada.
+          Cada publicação salva uma cópia da programação; na republicação, a cópia é do estado anterior do dia. O olho mostra os jogos salvos na versão; Restaurar substitui os jogos atuais daquelas datas pelos jogos da versão — serve para desfazer uma publicação ou republicação errada.
         </p>
 
         {isLoading ? (

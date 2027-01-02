@@ -17,13 +17,13 @@ import {
   AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader,
   AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction,
 } from "@/components/ui/alert-dialog";
-import { useInsertDailyGames, useDeleteDailyGamesByDate, fetchExistingGameKeys, type DailyGame } from "@/hooks/useDailyGames";
+import { useInsertDailyGames, fetchExistingGameKeys, type DailyGame } from "@/hooks/useDailyGames";
 import { GamePremiumCard } from "@/components/agenda/public/GamePremiumCard";
 import { Loader2, FileText, Trash2, Check, Pencil, X, Clipboard, Clock, CheckSquare, Square, AlertTriangle, Camera, Copy, Wand2, Eye, ListChecks, CheckCircle2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-import { useCreateScheduleVersion } from "@/hooks/useScheduleVersions";
+import { useCreateScheduleVersion, useRepublishScheduleDay, RepublishError } from "@/hooks/useScheduleVersions";
 
 export interface ParsedGame {
   home_team: string;
@@ -1368,7 +1368,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
   const previewRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const insertGames = useInsertDailyGames();
-  const deleteByDate = useDeleteDailyGamesByDate();
+  const republishDay = useRepublishScheduleDay();
   const createVersion = useCreateScheduleVersion();
   const [draftAvailable, setDraftAvailable] = useState(false);
 
@@ -1797,36 +1797,36 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
       return;
     }
     try {
-      const dates = [...new Set(selected.map((g) => g.date))];
-      for (const d of dates) {
-        await deleteByDate.mutateAsync(d);
-      }
-      const toInsert = buildInsertPayload(selected);
-      await insertGames.mutateAsync(toInsert);
-      if (user?.id) {
-        const dates = toInsert.map((game) => String(game.date));
-        try {
-          await createVersion.mutateAsync({ action: "republish", dates, userId: user.id });
-        } catch {
-          toast.warning("A programação foi republicada, mas o histórico não pôde ser salvo.");
-        }
-      }
-      toast.success(`Republicado! ${selected.length} jogos.`);
+      // E3: uma chamada RPC atômica por data — snapshot do estado
+      // anterior, delete do dia e insert numa transação só. Sem
+      // fallback para o caminho antigo: se a RPC falhar, o dia fica
+      // exatamente como estava.
+      const summary = await republishDay.mutateAsync(buildInsertPayload(selected));
+      const dupPart = summary.skippedDuplicates > 0
+        ? `, ${summary.skippedDuplicates} duplicata(s) ignorada(s)`
+        : "";
+      toast.success(
+        `Republicado! ${summary.inserted} jogo(s)${dupPart}; estado anterior (${summary.priorCount} jogo(s)) salvo no histórico.`,
+      );
       setParsed([]);
       setText("");
       localStorage.removeItem("admin_schedule_draft_v1");
     } catch (err: any) {
-      const code = err?.code || err?.cause?.code;
-      if (code === "23505") {
-        toast.error("Jogos duplicados detectados (mesma data/horário/times). Republicação abortada.");
+      if (err instanceof RepublishError && err.completedDates.length > 0) {
+        toast.error(
+          `${err.completedDates.join(", ")} já republicado(s) (com snapshot no histórico). ` +
+          `${err.failedDate} não foi alterado: o dia continua como estava. Motivo: ${err.message}`,
+        );
+      } else if (err?.code === "42501") {
+        toast.error("Sem permissão para republicar. Nada foi alterado: o dia continua como estava.");
       } else {
-        toast.error(err.message || "Erro ao republicar");
+        toast.error(`Nada foi alterado: o dia continua como estava. Motivo: ${err?.message || "erro ao republicar"}`);
       }
     }
   };
 
   const handleRepublish = () => {
-    if (insertGames.isPending || deleteByDate.isPending) return; // anti double-click guard
+    if (insertGames.isPending || republishDay.isPending) return; // anti double-click guard
     const selected = parsed.filter((g) => g.selected);
     if (selected.length === 0) return;
     if (blockingSelectedCount > 0) {
@@ -2790,7 +2790,7 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                 <AlertDialogTrigger asChild>
                   <Button
                     variant="outline"
-                    disabled={deleteByDate.isPending || selectedCount === 0}
+                    disabled={republishDay.isPending || selectedCount === 0}
                     className="border-amber-500/30 text-amber-400 hover:bg-amber-500/10 min-h-11"
                   >
                     Limpar e Republicar
@@ -2802,10 +2802,11 @@ export const ProgramacaoTexto = ({ selectedDate: controlledDate, onSelectedDateC
                     <AlertDialogDescription asChild>
                       <div className="space-y-3 text-left">
                         <p>
-                          Isso vai <strong>apagar todos os jogos já publicados</strong> das datas{" "}
+                          Isso vai <strong>substituir todos os jogos já publicados</strong> das datas{" "}
                           {[...new Set(parsed.filter((g) => g.selected).map((g) => g.date))].join(", ")} — inclusive os que
-                          você postou antes e não estão neste texto — e publicar {selectedCount} novo(s). Se quer apenas
-                          acrescentar jogos, use <strong>Publicar</strong> (duplicatas são ignoradas). Essa ação não pode ser desfeita.
+                          você postou antes e não estão neste texto, arquivados e placares — pelos {selectedCount} jogo(s)
+                          selecionado(s). O estado anterior de cada data fica salvo no histórico de publicações e pode ser
+                          restaurado. Se quer apenas acrescentar jogos, use <strong>Publicar</strong> (duplicatas são ignoradas).
                         </p>
                         {blockingSelectedCount > 0 && (
                           <p className="rounded-lg border border-red-500/30 bg-red-500/[0.07] px-3 py-2 text-[11px] font-bold text-red-300" role="alert">

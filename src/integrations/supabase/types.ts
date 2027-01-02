@@ -882,6 +882,10 @@ export type Database = {
         Returns: boolean
       }
       reorder_channel_mappings: { Args: { _ids: string[] }; Returns: undefined }
+      republish_schedule_day: {
+        Args: { _date: string; _games: Json }
+        Returns: Json
+      }
       restore_schedule_publication_version: {
         Args: { _version_id: string }
         Returns: number
