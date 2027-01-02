@@ -106,3 +106,86 @@ Kansas City Chiefs x Buffalo Bills
     expect(`${games[0].home_team} ${games[0].away_team}`).not.toContain("#");
   });
 });
+
+describe("tags #esporte — catálogo lote 3 (01/01/2027)", () => {
+  it("reconhece as hashtags do lote 3", () => {
+    const cases: [string, string][] = [
+      ["#esquialpino", "alpine_skiing"], ["#esqui", "alpine_skiing"],
+      ["#snowboard", "snowboard"], ["#padel", "padel"],
+      ["#beachtennis", "beach_tennis"], ["#poquer", "poker"],
+      ["#poker", "poker"], ["#sinuca", "snooker"], ["#bilhar", "snooker"],
+      ["#dardos", "darts"], ["#xadrez", "chess"],
+    ];
+    for (const [tag, sport] of cases) {
+      expect(parseSportTag(`Competição / ⏰ 10h00 / ${tag}`)).toBe(sport);
+    }
+  });
+
+  it("linha exata do esqui de 02/01/2027 importa inteira", () => {
+    const text = `📅 Dia 02/01
+
+Copa do Mundo - Kranjska Gora-ESL, 2ª descida às 9h (Lucas Braathen)
+⛷️ Esqui Alpino / ⏰ 06h00 / #esquialpino
+📺 YouTube CazéTV`;
+    const games = parseScheduleText(text, "2027-01-02");
+    expect(games).toHaveLength(1);
+    expect(games[0].sport_type).toBe("alpine_skiing");
+    expect(games[0].sportSource).toBe("tag");
+    expect(games[0].home_team).toContain("Kranjska Gora");
+    expect(games[0].home_team).toContain("Lucas Braathen");
+    expect(games[0].competition).toBe("Esqui Alpino");
+    expect(games[0].game_time).toBe("06:00");
+    expect(games[0].unknownSportTags ?? []).toHaveLength(0);
+  });
+
+  it("importa cada esporte novo pela tag", () => {
+    const text = `📅 Dia 03/01
+
+Dupla A x Dupla B
+🎾 Premier Padel / ⏰ 10h00 / #padel
+📺 YouTube
+
+Dupla C x Dupla D
+🏖️ Beach Tennis ITF / ⏰ 11h00 / #beachtennis
+📺 YouTube
+
+Mesa Final — WSOP
+♠️ Pôquer / ⏰ 20h00 / #poquer
+📺 YouTube
+
+Jogador A x Jogador B
+🎱 Sinuca Mundial / ⏰ 15h00 / #sinuca
+📺 YouTube
+
+Jogador C x Jogador D
+🎯 Dardos PDC / ⏰ 16h00 / #dardos
+📺 YouTube
+
+Magnus Carlsen x Hikaru Nakamura
+♟️ Xadrez Candidatos / ⏰ 14h00 / #xadrez
+📺 YouTube
+
+Halfpipe — Final
+🏂 Snowboard / ⏰ 09h00 / #snowboard
+📺 YouTube`;
+    const games = parseScheduleText(text, "2027-01-03");
+    expect(games.map((g) => g.sport_type)).toEqual([
+      "padel", "beach_tennis", "poker", "snooker", "darts", "chess", "snowboard",
+    ]);
+    for (const g of games) {
+      expect(g.unknownSportTags ?? []).toHaveLength(0);
+    }
+  });
+
+  it("#esquiaquatico continua desconhecida e avisa", () => {
+    const text = `📅 Dia 03/01
+
+Prova de Wakeboard
+🏄 Esqui Aquático / ⏰ 10h00 / #esquiaquatico
+📺 YouTube`;
+    const games = parseScheduleText(text, "2027-01-03");
+    expect(games).toHaveLength(1);
+    expect(games[0].sport_type).not.toBe("alpine_skiing");
+    expect(games[0].unknownSportTags).toContain("#esquiaquatico");
+  });
+});

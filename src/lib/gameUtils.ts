@@ -5,7 +5,11 @@ export type SportType = 'football' | 'futsal' | 'basketball' | 'tennis' | 'f1' |
   // Lote 2 (28/12/2026): olímpicos e ocasionais.
   | 'skate' | 'triathlon' | 'climbing' | 'badminton' | 'taekwondo' | 'karate'
   | 'wrestling' | 'equestrian' | 'rowing' | 'canoeing' | 'sailing' | 'fencing'
-  | 'archery' | 'weightlifting';
+  | 'archery' | 'weightlifting'
+  // Lote 3 (01/01/2027): esqui alpino apareceu na agenda de 02/01 e
+  // caiu em futebol; fila conhecida do lote 1+2 entra junto.
+  | 'alpine_skiing' | 'snowboard' | 'padel' | 'beach_tennis'
+  | 'poker' | 'snooker' | 'darts' | 'chess';
 
 /** Realistic duration in minutes per sport (includes halftime, timeouts, stoppages) */
 export const SPORT_DURATION: Record<SportType, number> = {
@@ -47,6 +51,14 @@ export const SPORT_DURATION: Record<SportType, number> = {
   fencing: 120,
   archery: 120,
   weightlifting: 120,
+  alpine_skiing: 180,
+  snowboard: 180,
+  padel: 120,
+  beach_tennis: 120,
+  poker: 300,
+  snooker: 240,
+  darts: 180,
+  chess: 240,
 };
 
 /** Extra buffer after duration ends to cover delays/overtime */
@@ -92,6 +104,17 @@ export const SPORT_EMOJI: Record<SportType, string> = {
   fencing: '🤺',
   archery: '🏹',
   weightlifting: '🏋️',
+  alpine_skiing: '⛷️',
+  snowboard: '🏂',
+  // Padel e beach tennis não têm emoji próprio: reusam 🎾/🏖️ como
+  // MMA/boxe reusam 🥊 — o rótulo ao lado desambigua, e o parser
+  // confere o texto da competição antes de cair em tênis/vôlei.
+  padel: '🎾',
+  beach_tennis: '🏖️',
+  poker: '♠️',
+  snooker: '🎱',
+  darts: '🎯',
+  chess: '♟️',
 };
 
 /** Sport label map */
@@ -134,9 +157,17 @@ export const SPORT_LABEL: Record<SportType, string> = {
   fencing: 'Esgrima',
   archery: 'Tiro com Arco',
   weightlifting: 'Levantamento de Peso',
+  alpine_skiing: 'Esqui Alpino',
+  snowboard: 'Snowboard',
+  padel: 'Padel',
+  beach_tennis: 'Beach Tennis',
+  poker: 'Pôquer',
+  snooker: 'Sinuca',
+  darts: 'Dardos',
+  chess: 'Xadrez',
 };
 
-/** Códigos de esporte do catálogo público (38). */
+/** Códigos de esporte do catálogo público (46). */
 export const KNOWN_SPORT_TYPES: ReadonlySet<string> = new Set(Object.keys(SPORT_LABEL));
 
 export function isKnownSportType(sport: string | null | undefined): sport is SportType {
@@ -171,7 +202,10 @@ const NON_ADVERSARIAL: SportType[] = ['f1', 'mma', 'surf', 'cycling', 'swimming'
   // americano, tênis de mesa, vôlei de praia, badminton, taekwondo,
   // karatê, wrestling, esgrima e tiro com arco.
   'motorcycle', 'skate', 'triathlon', 'climbing', 'equestrian', 'rowing',
-  'canoeing', 'sailing', 'weightlifting'];
+  'canoeing', 'sailing', 'weightlifting',
+  // Lote 3: provas de neve e mesa de pôquer são título único; padel,
+  // beach tennis, sinuca, dardos e xadrez são confrontos (fora).
+  'alpine_skiing', 'snowboard', 'poker'];
 export const isNonAdversarial = (st: SportType): boolean => NON_ADVERSARIAL.includes(st);
 
 /** Textual hints that an entry is a single event (no "x" between two sides). */
@@ -224,6 +258,9 @@ export function detectSportType(competition: string, teamNames?: string): SportT
   if (/\b(nfl|super ?bowl|futebol americano|college football|american football)\b/i.test(c)) return 'american_football';
   // Tênis de mesa ANTES do tênis: a regex /tênis/ pegaria os dois.
   if (/\b(wtt|t[eê]nis de mesa|table tennis)\b/i.test(c)) return 'table_tennis';
+  // Lote 3: beach tennis e padel ANTES do tênis (e do vôlei de praia).
+  if (/\bbeach tennis\b/i.test(c)) return 'beach_tennis';
+  if (/\bp[aá]del\b/i.test(c)) return 'padel';
   if (/\b(atp|wta|roland garros|wimbledon|us open|australian open|six kings slam)\b/i.test(c) || /t[eê]nis/i.test(c)) return 'tennis';
   // Motociclismo ANTES do automobilismo (MotoGP etc. colapsavam em f1).
   if (/\b(motogp|moto2|moto3|motovelocidade|motociclismo|motocross|mxgp|superbike|worldsbk)\b/i.test(c)) return 'motorcycle';
@@ -258,6 +295,20 @@ export function detectSportType(competition: string, teamNames?: string): SportT
   if (/\b(esgrima|fencing)\b/i.test(c)) return 'fencing';
   if (/\b(tiro com arco|archery|world archery)\b/i.test(c)) return 'archery';
   if (/\b(levantamento de peso|halterofilismo|lpo|iwf|weightlifting)\b/i.test(c)) return 'weightlifting';
+  // Lote 3 (01/01/2027). Hashtag é a via principal; texto é conservador.
+  // "Esqui aquático" NÃO é esqui alpino; "slalom" sozinho também é
+  // canoagem — só conta qualificado.
+  if (/\b(esqui alpino|alpine skiing|fis alpine|copa do mundo de esqui|slalom gigante|super-g)\b/i.test(c)) return 'alpine_skiing';
+  if (/\bsnowboard\b/i.test(c)) return 'snowboard';
+  // Pôquer: "poker" em nome de time/marca não classifica — exige
+  // contexto de torneio ou sigla conhecida.
+  if (/\b(wsop|bsop|pokerstars|poker ?stars)\b/i.test(c)
+    || /\b(p[oô]quer|poker)\b[^.]*\b(torneio|campeonato|mesa final|main event)\b/i.test(c)
+    || /\b(torneio|campeonato|mesa final|main event)\b[^.]*\b(p[oô]quer|poker)\b/i.test(c)) return 'poker';
+  if (/\b(sinuca|snooker|bilhar)\b/i.test(c)) return 'snooker';
+  if (/\b(dardos|darts|pdc)\b/i.test(c)) return 'darts';
+  // Sem "xeque": metáfora comum em manchete de futebol.
+  if (/\b(xadrez|chess|fide)\b/i.test(c)) return 'chess';
   return 'football';
 }
 

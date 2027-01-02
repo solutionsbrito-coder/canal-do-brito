@@ -51,7 +51,8 @@ export function buildDayText(
 
   const sportOrder: string[] = [
     "football", "futsal", "basketball", "volleyball",
-    "beach_volleyball", "tennis", "table_tennis", "american_football",
+    "beach_volleyball", "tennis", "table_tennis", "padel",
+    "beach_tennis", "american_football",
     "mma", "boxing", "judo", "taekwondo",
     "karate", "wrestling", "f1", "motorcycle",
     "hockey", "baseball", "handball", "rugby",
@@ -59,7 +60,8 @@ export function buildDayText(
     "athletics", "gymnastics", "esports", "skate",
     "triathlon", "climbing", "badminton", "equestrian",
     "rowing", "canoeing", "sailing", "fencing",
-    "archery", "weightlifting",
+    "archery", "weightlifting", "alpine_skiing", "snowboard",
+    "poker", "snooker", "darts", "chess",
   ];
   const sortedSports = Object.keys(bySport).sort((a, b) => {
     const ia = sportOrder.indexOf(a);

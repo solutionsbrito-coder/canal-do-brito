@@ -510,3 +510,39 @@ describe("detectSportType — catálogo lote 1+2 (28/12/2026)", () => {
     expect(detectSportType("Brasileirão Série B", "Remo Paysandu")).toBe("football");
   });
 });
+
+describe("detectSportType — catálogo lote 3 (01/01/2027)", () => {
+  it("detecta esqui alpino e snowboard", () => {
+    expect(detectSportType("Esqui Alpino")).toBe("alpine_skiing");
+    expect(detectSportType("Copa do Mundo de Esqui — Kranjska Gora")).toBe("alpine_skiing");
+    expect(detectSportType("Snowboard — Halfpipe")).toBe("snowboard");
+  });
+
+  it("esqui aquático e slalom de canoagem não viram esqui alpino", () => {
+    expect(detectSportType("Esqui Aquático")).not.toBe("alpine_skiing");
+    expect(detectSportType("Canoagem Slalom")).toBe("canoeing");
+  });
+
+  it("padel e beach tennis não colapsam em tênis nem vôlei de praia", () => {
+    expect(detectSportType("Premier Padel")).toBe("padel");
+    expect(detectSportType("Beach Tennis — ITF BT400")).toBe("beach_tennis");
+    expect(detectSportType("ATP Finals")).toBe("tennis");
+    expect(detectSportType("Beach Pro Tour")).toBe("beach_volleyball");
+  });
+
+  it("detecta pôquer, sinuca, dardos e xadrez", () => {
+    expect(detectSportType("WSOP — Main Event")).toBe("poker");
+    expect(detectSportType("Torneio de Pôquer")).toBe("poker");
+    expect(detectSportType("Sinuca — Mundial")).toBe("snooker");
+    expect(detectSportType("Bilhar")).toBe("snooker");
+    expect(detectSportType("Dardos — PDC")).toBe("darts");
+    expect(detectSportType("Xadrez — Candidatos")).toBe("chess");
+  });
+
+  it("guardas: poker em nome e xeque metafórico continuam futebol", () => {
+    expect(detectSportType("Brasileirão", "Poker FC x Rival")).toBe("football");
+    expect(detectSportType("Brasileirão", "Xeque-mate do líder")).toBe("football");
+    expect(detectSportType("NCAA")).toBe("football");
+    expect(detectSportType("Brasileirão Série B", "Remo Paysandu")).toBe("football");
+  });
+});

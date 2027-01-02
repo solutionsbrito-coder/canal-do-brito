@@ -102,6 +102,7 @@ A linha 2 SEMPRE termina com " / #esporte". A tag é o que define o esporte no s
 #surfe #ciclismo #golfe #natacao #atletismo #ginastica #esports
 #skate #triatlo #escalada #badminton #hipismo #remo #canoagem #vela
 #esgrima #tirocomarco #levantamentodepeso
+#esquialpino #snowboard #padel #beachtennis #poquer #sinuca #dardos #xadrez
 
 Como escolher a tag:
 • Olhe o ÍCONE/COR da coluna de competição da tabela, NÃO o nome da competição.
@@ -109,6 +110,7 @@ Como escolher a tag:
 • "Nascar O'Reilly", "Stock Car", "Turismo Nacional" → automobilismo (#nascar, #stockcar, #turismo→#stockcar). "MotoGP", "Moto2", "Moto3", "Bagger World Cup", motocross → motociclismo (#motogp, #motocross).
 • NFL, Super Bowl, futebol americano universitário → #futebolamericano (NUNCA #futebol).
 • Tênis de mesa (WTT) → #tenisdemesa, não #tenis. Vôlei de praia (Elite16, Beach Pro Tour) → #voleidepraia, não #volei.
+• Padel (Premier Padel) → #padel e beach tennis → #beachtennis, nunca #tenis. Esqui alpino (Copa do Mundo de Esqui, slalom, descida) → #esquialpino; snowboard → #snowboard. Pôquer (WSOP, BSOP) → #poquer; sinuca/bilhar → #sinuca; dardos → #dardos; xadrez → #xadrez.
 • Luva 🥊: use #mma só em UFC/Bellator/PFL/ONE; qualquer outro card de luta → #boxe.
 • "LNF", "CBFS", "Brasileiro de Futsal" → #futsal (nunca #futebol).
 • Se ficar em dúvida entre dois esportes, use o ícone da tabela como desempate final.
@@ -202,6 +204,7 @@ EMOJIS POR ESPORTE (use no início da linha 2)
 🏒 Hóquei   🏄 Surfe   🚴 Ciclismo   🛹 Skate   🏅 Triatlo   🧗 Escalada   🏸 Badminton
 ⛳ Golfe   🏊 Natação   🏃 Atletismo   🤸 Ginástica   🎮 eSports
 🐎 Hipismo   🚣 Remo   🛶 Canoagem   ⛵ Vela   🤺 Esgrima   🏹 Tiro com Arco   🏋️ Levantamento de Peso
+⛷️ Esqui Alpino   🏂 Snowboard   🎾 Padel   🏖️ Beach Tennis   ♠️ Pôquer   🎱 Sinuca   🎯 Dardos   ♟️ Xadrez
 
 ⚠️ O HORÁRIO NUNCA VAI NA LINHA 1. A linha 1 é só o nome do evento/confronto.
 ⚠️ A linha 2 (<emoji> Competição / ⏰ HHhMM / #esporte) é OBRIGATÓRIA em TODO evento,

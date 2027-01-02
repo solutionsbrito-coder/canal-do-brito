@@ -41,7 +41,7 @@ export interface ParsedGame {
   /** Erros BLOQUEANTES de importação (horário inválido, data inválida…).
    *  Jogo selecionado com erro não publica — nem com o checkbox de revisão. */
   parseErrors?: string[];
-  /** Tags `#esporte` não reconhecidas no texto (ex.: "#padel"). O esporte
+  /** Tags `#esporte` não reconhecidas no texto (ex.: "#curling"). O esporte
    *  cai na detecção comum, mas o aviso é visível e contado no checklist. */
   unknownSportTags?: string[];
 }
@@ -67,10 +67,13 @@ Flamengo x Palmeiras
 🏆 Brasileirão / ⏰ 19h00
 📺 Sportv, Premiere`;
 
-const COMP_LINE_RE = /(?:🏆|🎾|🏎️|🏎|🥊|🏀|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋|[⏰🕐🕑🕒🕓🕔🕕🕖🕗🕘🕙🕚🕛]|\/)/;
+const COMP_LINE_RE = /(?:🏆|🎾|🏎️|🏎|🥊|🏀|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋|⛷️|⛷|🏂|♠️|♠|🎱|🎯|♟️|♟|[⏰🕐🕑🕒🕓🕔🕕🕖🕗🕘🕙🕚🕛]|\/)/;
 
 /** Map emoji at start of competition line to sport_type */
 function detectSportFromEmoji(compLine: string): SportType | null {
+  // Lote 3: 🎾/🏖️ são compartilhados — o texto desambigua antes.
+  if (/^🎾/.test(compLine) && /\bbeach tennis\b/i.test(compLine)) return 'beach_tennis';
+  if (/^🎾/.test(compLine) && /\bp[aá]del\b/i.test(compLine)) return 'padel';
   if (/^🎾/.test(compLine)) return 'tennis';
   if (/^(?:🏎️|🏎)/.test(compLine)) return 'f1';
   if (/^🏀/.test(compLine)) return 'basketball';
@@ -89,6 +92,7 @@ function detectSportFromEmoji(compLine: string): SportType | null {
   if (/^🥅/.test(compLine)) return 'futsal';
   if (/^🏈/.test(compLine)) return 'american_football';
   if (/^🏓/.test(compLine)) return 'table_tennis';
+  if (/^(?:🏖️|🏖)/.test(compLine) && /\bbeach tennis\b/i.test(compLine)) return 'beach_tennis';
   if (/^(?:🏖️|🏖)/.test(compLine)) return 'beach_volleyball';
   if (/^(?:🏍️|🏍)/.test(compLine)) return 'motorcycle';
   if (/^🥋/.test(compLine)) return 'judo'; // taekwondo/karatê entram por tag/texto
@@ -104,6 +108,12 @@ function detectSportFromEmoji(compLine: string): SportType | null {
   if (/^🤺/.test(compLine)) return 'fencing';
   if (/^🏹/.test(compLine)) return 'archery';
   if (/^(?:🏋️|🏋)/.test(compLine)) return 'weightlifting';
+  if (/^(?:⛷️|⛷)/.test(compLine)) return 'alpine_skiing';
+  if (/^🏂/.test(compLine)) return 'snowboard';
+  if (/^(?:♠️|♠)/.test(compLine)) return 'poker';
+  if (/^🎱/.test(compLine)) return 'snooker';
+  if (/^🎯/.test(compLine)) return 'darts';
+  if (/^(?:♟️|♟)/.test(compLine)) return 'chess';
   if (/^⚽/.test(compLine) && /futsal/i.test(compLine)) return 'futsal';
   if (/^🥊/.test(compLine)) return null; // boxing or mma — let detectSportType decide
   if (/^🏆/.test(compLine)) return null; // generic trophy — skip
@@ -157,6 +167,17 @@ const SPORT_TAG_MAP: Record<string, SportType> = {
   tirocomarco: 'archery', archery: 'archery',
   levantamentodepeso: 'weightlifting', lpo: 'weightlifting',
   halterofilismo: 'weightlifting', weightlifting: 'weightlifting',
+  // Lote 3 (01/01/2027). #esqui é aceito como esqui alpino (manual);
+  // #esquiaquatico continua desconhecida e avisa. O prompt só emite
+  // #esquialpino.
+  esquialpino: 'alpine_skiing', esqui: 'alpine_skiing',
+  snowboard: 'snowboard',
+  padel: 'padel',
+  beachtennis: 'beach_tennis',
+  poquer: 'poker', poker: 'poker',
+  sinuca: 'snooker', bilhar: 'snooker', snooker: 'snooker',
+  dardos: 'darts', darts: 'darts',
+  xadrez: 'chess', chess: 'chess',
 };
 
 const SPORT_TAG_RE = /(?:^|[\s\/|,;·—–-])#([\p{L}0-9]+)/gu;
@@ -213,7 +234,7 @@ export function stripSportTags(line: string): string {
  *  "🏎️ AUTOMOBILISMO", "⚾ BASEBALL", "⚽ FUTEBOL". Returns the SportType implied by the
  *  emoji, or null if the line doesn't match the pattern. */
 const SECTION_HEADER_SPORT_RE =
-  /^(⚽|🏀|🎾|🏎️|🏎|🥊|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋)\s+([A-ZÀ-ÝÇÃÕÉÊÁÍÚÓÔÂ ]{3,30})$/;
+  /^(⚽|🏀|🎾|🏎️|🏎|🥊|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋|⛷️|⛷|🏂|♠️|♠|🎱|🎯|♟️|♟)\s+([A-ZÀ-ÝÇÃÕÉÊÁÍÚÓÔÂ ]{3,30})$/;
 
 function detectSectionHeaderSport(line: string): SportType | null {
   const m = line.match(SECTION_HEADER_SPORT_RE);
@@ -224,7 +245,10 @@ function detectSectionHeaderSport(line: string): SportType | null {
     case '⚽': return /futsal/i.test(title) ? 'futsal' : 'football';
     case '🥅': return 'futsal';
     case '🏀': return 'basketball';
-    case '🎾': return 'tennis';
+    case '🎾':
+      if (/BEACH TENNIS/i.test(title)) return 'beach_tennis';
+      if (/PADEL/i.test(title)) return 'padel';
+      return 'tennis';
     case '🏎️':
     case '🏎': return 'f1';
     case '🥊': return 'mma';
@@ -243,7 +267,9 @@ function detectSectionHeaderSport(line: string): SportType | null {
     case '🏈': return 'american_football';
     case '🏓': return 'table_tennis';
     case '🏖️':
-    case '🏖': return 'beach_volleyball';
+    case '🏖':
+      if (/BEACH TENNIS/i.test(title)) return 'beach_tennis';
+      return 'beach_volleyball';
     case '🏍️':
     case '🏍': return 'motorcycle';
     case '🥋': return 'judo';
@@ -260,6 +286,15 @@ function detectSectionHeaderSport(line: string): SportType | null {
     case '🏹': return 'archery';
     case '🏋️':
     case '🏋': return 'weightlifting';
+    case '⛷️':
+    case '⛷': return 'alpine_skiing';
+    case '🏂': return 'snowboard';
+    case '♠️':
+    case '♠': return 'poker';
+    case '🎱': return 'snooker';
+    case '🎯': return 'darts';
+    case '♟️':
+    case '♟': return 'chess';
     default: return null;
   }
 }
@@ -332,7 +367,7 @@ function parseCompAndTime(compLine: string) {
   let competition = "";
   let competition_detail = "";
 
-  const cleaned = compLine.replace(/[🏆🎾🏎🏎️🥊🏀🏐🏒⚾🏉🏄🚴⛳🏊🏃🤸🤾🎮🥅🏈🏓🏖️🏍️🥋🛹🏅🧗🏸🤼🐎🚣🛶⛵🤺🏹🏋️]/g, "");
+  const cleaned = compLine.replace(/[🏆🎾🏎🏎️🥊🏀🏐🏒⚾🏉🏄🚴⛳🏊🏃🤸🤾🎮🥅🏈🏓🏖️🏍️🥋🛹🏅🧗🏸🤼🐎🚣🛶⛵🤺🏹🏋️⛷️🏂♠️🎱🎯♟️]/g, "");
   const beforeSlash = cleaned.split("/")[0].trim();
 
   const detailMatch = beforeSlash.match(/\(([^)]+)\)/);
@@ -356,7 +391,7 @@ function cleanText(s: string): string {
   return s
     .replace(/\*\*([^*]+)\*\*/g, "$1")  // **bold** → bold
     .replace(/\*/g, "")                  // stray asterisks
-    .replace(/[🏆🎾🏎️🏎🥊🏀🏐🏒⚾🏉🏄🚴⛳🏊🏃🤸🤾🎮🥅🏈🏓🏖️🏍️🥋🛹🏅🧗🏸🤼🐎🚣🛶⛵🤺🏹🏋️📺⏰]/g, "") // residual sport/channel emojis
+    .replace(/[🏆🎾🏎️🏎🥊🏀🏐🏒⚾🏉🏄🚴⛳🏊🏃🤸🤾🎮🥅🏈🏓🏖️🏍️🥋🛹🏅🧗🏸🤼🐎🚣🛶⛵🤺🏹🏋️⛷️🏂♠️🎱🎯♟️📺⏰]/g, "") // residual sport/channel emojis
     .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, "")  // remove flag emojis (🇧🇷, 🇫🇷, etc.)
     .replace(/[\u{1F3F4}\u{E0067}-\u{E007F}]/gu, "") // remove subdivision flags
     .replace(/[\uD800-\uDFFF]/g, "")     // remove broken UTF-16 surrogates
@@ -399,7 +434,7 @@ function cleanupGame(game: ParsedGame): ParsedGame {
 
 /** Check if a line is a metadata line (🏆, 📍, ⏰, 📺) */
 function isMetadataLine(line: string): boolean {
-  return /^(?:🏆|🎾|🏎️|🏎|🥊|🏀|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋|📍|⏰|🕐|🕑|🕒|🕓|🕔|🕕|🕖|🕗|🕘|🕙|🕚|🕛|📺)/.test(line);
+  return /^(?:🏆|🎾|🏎️|🏎|🥊|🏀|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋|⛷️|⛷|🏂|♠️|♠|🎱|🎯|♟️|♟|📍|⏰|🕐|🕑|🕒|🕓|🕔|🕕|🕖|🕗|🕘|🕙|🕚|🕛|📺)/.test(line);
 }
 
 /** Check if a line is a section header (e.g. FUTEBOL, NBA, Brasileirão Feminino) */
@@ -494,10 +529,10 @@ function collectMetadata(lines: string[], startIdx: number): {
     const ml = tagged || lineUnknownTags.length ? stripSportTags(lines[j]) : lines[j];
 
     // 🏆 or sport emoji → competition line
-    if (/^(?:🏆|🎾|🏎️|🏎|🥊|🏀|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋)/.test(ml)) {
+    if (/^(?:🏆|🎾|🏎️|🏎|🥊|🏀|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋|⛷️|⛷|🏂|♠️|♠|🎱|🎯|♟️|♟)/.test(ml)) {
       sport_type = detectSportFromEmoji(ml);
 
-      const cleaned = ml.replace(/^(?:🏆|🎾|🏎️|🏎|🥊|🏀|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋)\s*/, "").trim();
+      const cleaned = ml.replace(/^(?:🏆|🎾|🏎️|🏎|🥊|🏀|🏐|🏒|⚾|🏉|🏄|🚴|⛳|🏊|🏃|🤸|🤾|🎮|🥅|🏈|🏓|🏖️|🏖|🏍️|🏍|🥋|🛹|🏅|🧗|🏸|🤼|🐎|🚣|🛶|⛵|🤺|🏹|🏋️|🏋|⛷️|⛷|🏂|♠️|♠|🎱|🎯|♟️|♟)\s*/, "").trim();
       // Check if this line also has time (old format: 🏆 Comp / ⏰ 19h00).
       // Sem o emoji de relógio, só aceita HHhMM/HH:MM completo (não "24h"
       // de "24h de Le Mans" como horário curto).
@@ -569,9 +604,9 @@ const TIME_TOKEN_RE = /^(\d{1,2})[h:](\d{1,2})$/;
 const TIME_ANYWHERE_RE = /\b(\d{1,2})[h:](\d{2})\b/;
 
 const KNOWN_SUBSECTIONS_RE =
-  /^(WNBA|NBA|NBB|NBL|EuroLeague|MotoGP|Moto2|Moto3|F1|Fórmula 1|Formula 1|IndyCar|Stock Car|NASCAR|Formula E|Motocross|MXGP|Superbike|UFC|Bellator|PFL|Boxe|Boxing|MMA|ATP|WTA|Six Kings Slam|PGA Tour|LPGA|Italian Open|Roland Garros|Wimbledon|US Open|Australian Open|Masters|Diamond League|Atletismo|Maratona|LNF|CBFS|Futsal|Handebol|EHF|Superliga|CBLOL|LoL|CS2|CS:GO|Valorant|Free Fire|NFL|Super Bowl|College Football|Futebol Americano|WTT|Tênis de Mesa|Elite16|Beach Pro Tour|Vôlei de Praia|SLS|Street League|Skate|Ironman|WTCS|Triatlo|IFSC|Escalada|BWF|Badminton|Taekwondo|Karatê|Wrestling|Hipismo|Remo|Canoagem|Vela|Esgrima|Tiro com Arco|Levantamento de Peso|Brasileir[aã]o(?: Feminino)?|Champions League|Premier League|La Liga|Bundesliga|Serie A|Libertadores|Sul-Americana|Copa do Brasil|Eurocopa|Liga das Na[çc][oõ]es)$/i;
+  /^(WNBA|NBA|NBB|NBL|EuroLeague|MotoGP|Moto2|Moto3|F1|Fórmula 1|Formula 1|IndyCar|Stock Car|NASCAR|Formula E|Motocross|MXGP|Superbike|UFC|Bellator|PFL|Boxe|Boxing|MMA|ATP|WTA|Six Kings Slam|PGA Tour|LPGA|Italian Open|Roland Garros|Wimbledon|US Open|Australian Open|Masters|Diamond League|Atletismo|Maratona|LNF|CBFS|Futsal|Handebol|EHF|Superliga|CBLOL|LoL|CS2|CS:GO|Valorant|Free Fire|NFL|Super Bowl|College Football|Futebol Americano|WTT|Tênis de Mesa|Elite16|Beach Pro Tour|Vôlei de Praia|SLS|Street League|Skate|Ironman|WTCS|Triatlo|IFSC|Escalada|BWF|Badminton|Taekwondo|Karatê|Wrestling|Hipismo|Remo|Canoagem|Vela|Esgrima|Tiro com Arco|Levantamento de Peso|Esqui Alpino|Snowboard|Padel|Beach Tennis|Pôquer|Sinuca|Dardos|Xadrez|Brasileir[aã]o(?: Feminino)?|Champions League|Premier League|La Liga|Bundesliga|Serie A|Libertadores|Sul-Americana|Copa do Brasil|Eurocopa|Liga das Na[çc][oõ]es)$/i;
 
-const SPORT_EMOJI_LIST = ["🏀", "🎾", "🏎️", "🏎", "🥊", "🏐", "🏒", "⚾", "🏉", "🏄", "🚴", "⛳", "🏊", "🏃", "🤸", "🤾", "🎮", "🥅", "🏈", "🏓", "🏖️", "🏖", "🏍️", "🏍", "🥋", "🛹", "🏅", "🧗", "🏸", "🤼", "🐎", "🚣", "🛶", "⛵", "🤺", "🏹", "🏋️", "🏋", "🏆", "🏁", "⚽"];
+const SPORT_EMOJI_LIST = ["🏀", "🎾", "🏎️", "🏎", "🥊", "🏐", "🏒", "⚾", "🏉", "🏄", "🚴", "⛳", "🏊", "🏃", "🤸", "🤾", "🎮", "🥅", "🏈", "🏓", "🏖️", "🏖", "🏍️", "🏍", "🥋", "🛹", "🏅", "🧗", "🏸", "🤼", "🐎", "🚣", "🛶", "⛵", "🤺", "🏹", "🏋️", "🏋", "⛷️", "⛷", "🏂", "♠️", "♠", "🎱", "🎯", "♟️", "♟", "🏆", "🏁", "⚽"];
 
 
 function startsWithSportEmoji(s: string): { emoji: string; rest: string } | null {
@@ -790,7 +825,7 @@ function preprocessInlineFormatCInternal(text: string): { text: string; ignoredL
  * This expands such lines back into the canonical 3-line format
  * that parseScheduleText understands.
  */
-const SPORT_META_EMOJI_RE = /([🏆⚽🏀🥊🏐🎾⚾🏉🏒🏄🚴⛳🏊🏃🤸🤾🎮🥅🏈🏓🥋🛹🏅🧗🏸🤼🐎🚣🛶⛵🤺🏹]|🏎️|🏎|🏖️|🏖|🏍️|🏍|🏋️|🏋)/u;
+const SPORT_META_EMOJI_RE = /([🏆⚽🏀🥊🏐🎾⚾🏉🏒🏄🚴⛳🏊🏃🤸🤾🎮🥅🏈🏓🥋🛹🏅🧗🏸🤼🐎🚣🛶⛵🤺🏹]|🏎️|🏎|🏖️|🏖|🏍️|🏍|🏋️|🏋|⛷️|⛷|🏂|♠️|♠|🎱|🎯|♟️|♟)/u;
 
 export function explodeSingleLineEvents(text: string): string {
   const out: string[] = [];
