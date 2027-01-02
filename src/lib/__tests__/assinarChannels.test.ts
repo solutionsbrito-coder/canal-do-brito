@@ -3,6 +3,8 @@ import {
   parseAssinarChannels,
   resolveAssinarChannel,
   domainFaviconUrl,
+  enrichTilesWithResolver,
+  filterAssinarTiles,
 } from "../assinarChannels";
 
 const defaults = [
@@ -85,5 +87,57 @@ describe("parseAssinarChannels", () => {
     expect(parseAssinarChannels(null, defaults, FALLBACK)).toHaveLength(3);
     expect(parseAssinarChannels("{quebrado", defaults, FALLBACK)).toHaveLength(3);
     expect(parseAssinarChannels("[]", defaults, FALLBACK)).toHaveLength(3);
+  });
+});
+
+describe("vitrine viva (lote 3): resolver como fonte única de logo + busca", () => {
+  const mapping = (name: string, extra: Record<string, unknown> = {}) =>
+    ({
+      id: name,
+      name,
+      name_normalized: name.toLowerCase().replace(/[^a-z0-9]/g, ""),
+      logo_key: "none",
+      short: null,
+      active: true,
+      ...extra,
+    }) as never;
+
+  it("logo do mapping (upload) vence a fonte antiga; antiga vira fallback", () => {
+    const tiles = [{ name: "Gazeta", logo: "/channels/gazeta.svg", fallbackLogo: "" }];
+    const mappings = new Map([
+      ["gazeta", mapping("Gazeta", { custom_logo_url: "https://bucket/gazeta.png" })],
+    ]);
+    const [tile] = enrichTilesWithResolver(tiles, mappings);
+    expect(tile.logo).toBe("https://bucket/gazeta.png");
+    expect(tile.fallbackLogo).toBe("/channels/gazeta.svg");
+    expect(tile.name).toBe("Gazeta");
+  });
+
+  it("logo da biblioteca (logo_key) resolve pelo registry", () => {
+    const tiles = [{ name: "ESPN", logo: "/channels/espn.svg", fallbackLogo: "" }];
+    const mappings = new Map([["espn", mapping("ESPN", { logo_key: "espn" })]]);
+    const [tile] = enrichTilesWithResolver(tiles, mappings);
+    expect(tile.logo).not.toBe("/channels/espn.svg");
+    expect(tile.logo).toBeTruthy();
+    expect(tile.fallbackLogo).toBe("/channels/espn.svg");
+  });
+
+  it("sem mapping ou sem logo no mapping, tile fica como estava (fallback neutro preservado)", () => {
+    const tiles = [
+      { name: "Canal Novo", logo: "", fallbackLogo: "" },
+      { name: "ESPN", logo: "/channels/espn.svg", fallbackLogo: "" },
+    ];
+    const mappings = new Map([["espn", mapping("ESPN")]]);
+    expect(enrichTilesWithResolver(tiles, mappings)).toEqual(tiles);
+    expect(enrichTilesWithResolver(tiles, undefined)).toEqual(tiles);
+    expect(enrichTilesWithResolver(tiles, new Map())).toEqual(tiles);
+  });
+
+  it("busca sem acento/caixa e vazia devolve tudo", () => {
+    const tiles = [{ name: "CazéTV" }, { name: "HBO Max" }, { name: "SporTV" }];
+    expect(filterAssinarTiles(tiles, "caze").map((t) => t.name)).toEqual(["CazéTV"]);
+    expect(filterAssinarTiles(tiles, "HBO").map((t) => t.name)).toEqual(["HBO Max"]);
+    expect(filterAssinarTiles(tiles, "")).toHaveLength(3);
+    expect(filterAssinarTiles(tiles, "xyz")).toHaveLength(0);
   });
 });
