@@ -46,6 +46,14 @@ export const SPORT_THEME: Record<SportType, SportTheme> = {
   fencing:    { accent: "#94a3b8", glow: "148,163,184" },
   archery:    { accent: "#65a30d", glow: "101,163,13" },
   weightlifting: { accent: "#57534e", glow: "87,83,78" },
+  alpine_skiing: { accent: "#7dd3fc", glow: "125,211,252" },
+  snowboard:  { accent: "#a5b4fc", glow: "165,180,252" },
+  padel:      { accent: "#4ade80", glow: "74,222,128" },
+  beach_tennis: { accent: "#fb7185", glow: "251,113,133" },
+  poker:      { accent: "#15803d", glow: "21,128,61" },
+  snooker:    { accent: "#166534", glow: "22,101,52" },
+  darts:      { accent: "#dc2626", glow: "220,38,38" },
+  chess:      { accent: "#e5e7eb", glow: "229,231,235" },
 };
 
 export function themeFor(sport: string): SportTheme {

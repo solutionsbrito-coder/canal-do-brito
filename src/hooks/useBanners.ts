@@ -89,6 +89,14 @@ export const SPORT_TO_CATEGORY: Record<string, BannerCategory> = {
   fencing: "other_sports",
   archery: "other_sports",
   weightlifting: "other_sports",
+  alpine_skiing: "other_sports",
+  snowboard: "other_sports",
+  padel: "other_sports",
+  beach_tennis: "other_sports",
+  poker: "other_sports",
+  snooker: "other_sports",
+  darts: "other_sports",
+  chess: "other_sports",
 };
 
 

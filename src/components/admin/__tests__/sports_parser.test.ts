@@ -521,7 +521,7 @@ MotoGP — GP da Tailândia (Corrida)
 
   it("esporte desconhecido continua caindo no padrão futebol (documentado)", () => {
     const text = `Brasil x Argentina
-🏆 Pôquer — WSOP / ⏰ 20h00
+🏆 Curling — Mundial / ⏰ 20h00
 📺 ESPN`;
     const games = parseScheduleText(text, "2026-12-28");
     expect(games).toHaveLength(1);

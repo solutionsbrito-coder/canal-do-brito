@@ -137,11 +137,11 @@ describe("buildDayText — dia esportivo e esporte desconhecido", () => {
 
   it("esporte fora do catálogo usa 🏆 e nome cru, não ⚽ Futebol", () => {
     const txt = buildDayText(
-      [g({ sport_type: "padel", competition: "Circuito de Padel" })],
+      [g({ sport_type: "curling", competition: "Circuito de Curling" })],
       "2026-05-07",
       "https://x.io",
     )!;
-    expect(txt).toContain("🏆 *PADEL*");
+    expect(txt).toContain("🏆 *CURLING*");
     expect(txt).not.toContain("⚽");
   });
 });

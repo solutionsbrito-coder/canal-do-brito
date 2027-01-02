@@ -70,13 +70,15 @@ const sportOf = (g: DailyGame): SportType => {
 
 const SPORT_ORDER: SportType[] = [
   "football", "futsal", "basketball", "volleyball", "beach_volleyball",
-  "tennis", "table_tennis", "american_football", "mma", "boxing",
+  "tennis", "table_tennis", "padel", "beach_tennis",
+  "american_football", "mma", "boxing",
   "judo", "taekwondo", "karate", "wrestling", "f1",
   "motorcycle", "hockey", "baseball", "handball", "rugby",
   "surf", "cycling", "swimming", "golf", "athletics",
   "gymnastics", "esports", "skate", "triathlon", "climbing",
   "badminton", "equestrian", "rowing", "canoeing", "sailing",
-  "fencing", "archery", "weightlifting",
+  "fencing", "archery", "weightlifting", "alpine_skiing",
+  "snowboard", "poker", "snooker", "darts", "chess",
 ];
 
 const sortSports = (a: string, b: string) => {

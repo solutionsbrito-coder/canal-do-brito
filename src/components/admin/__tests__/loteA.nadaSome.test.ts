@@ -195,34 +195,34 @@ Flamengo x Palmeiras
 });
 
 describe("Lote A item 1 — tag #esporte desconhecida avisa", () => {
-  it("#padel fica registrado, sai do texto e gera aviso contado", () => {
+  it("#curling fica registrado, sai do texto e gera aviso contado", () => {
     const games = parseScheduleText(
       `Dupla A x Dupla B
-🏆 Circuito Mundial / ⏰ 10h00 / #padel
+🏆 Circuito Mundial / ⏰ 10h00 / #curling
 📺 YouTube`,
       "2026-12-29",
     );
-    expect(games[0].unknownSportTags).toEqual(["#padel"]);
-    expect(games[0].competition).not.toContain("#padel");
+    expect(games[0].unknownSportTags).toEqual(["#curling"]);
+    expect(games[0].competition).not.toContain("#curling");
     // Cai na detecção comum (futebol), mas NÃO em silêncio:
     expect(games[0].sport_type).toBe("football");
     const warning = getGameWarnings(games[0]).find((w) => w.code === "unknown-sport-tag");
     expect(warning).toBeDefined();
     expect(warning!.level).toBe("warn");
-    expect(warning!.label).toContain("#padel");
+    expect(warning!.label).toContain("#curling");
     // Aviso não é erro bloqueante: publica só com o checkbox de revisão.
     expect(getBlockingErrors(games[0])).toEqual([]);
   });
 
   it("tag desconhecida no título também é registrada e removida", () => {
     const games = parseScheduleText(
-      `Final do Torneio #sinuca
+      `Final do Torneio #curling
 🏆 Torneio Nacional / ⏰ 20h00
 📺 BandSports`,
       "2026-12-29",
     );
-    expect(games[0].unknownSportTags).toEqual(["#sinuca"]);
-    expect(games[0].home_team).not.toContain("#sinuca");
+    expect(games[0].unknownSportTags).toEqual(["#curling"]);
+    expect(games[0].home_team).not.toContain("#curling");
   });
 
   it("tag conhecida não gera aviso de tag desconhecida", () => {

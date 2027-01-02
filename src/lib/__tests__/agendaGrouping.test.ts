@@ -61,10 +61,10 @@ describe("ordenação por esporte (dia esportivo)", () => {
 
 describe("esporte fora do catálogo", () => {
   it("preserva o sport_type cru em vez de virar futebol", () => {
-    const game = g({ sport_type: "padel", competition: "Circuito de Padel" });
-    expect(detectedSport(game)).toBe("padel");
-    expect(sportLabelFor("padel")).toBe("Padel");
-    expect(sportEmojiFor("padel")).toBe("🏆");
+    const game = g({ sport_type: "curling", competition: "Circuito de Curling" });
+    expect(detectedSport(game)).toBe("curling");
+    expect(sportLabelFor("curling")).toBe("Curling");
+    expect(sportEmojiFor("curling")).toBe("🏆");
   });
 
   it("esporte conhecido mantém rótulo e emoji do catálogo", () => {
