@@ -34,7 +34,10 @@ export function ChannelHistorySection({
   const { data, isLoading, error } = useQuery({
     queryKey: ["channel-history", channelId],
     enabled: open,
-    staleTime: 30_000,
+    // Sem cache: expandir sempre busca de novo. Com staleTime, alterar um
+    // apelido e reabrir em <30s mostrava a foto antiga (remoção invisível,
+    // falha ao vivo 02/01/2027). Consulta indexada, só ao expandir.
+    staleTime: 0,
     queryFn: async (): Promise<ChannelAuditRow[]> => {
       const id = quoteOrValue(channelId);
       const aliasIds = Object.keys(aliasNames);
