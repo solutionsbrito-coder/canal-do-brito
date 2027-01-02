@@ -12,6 +12,7 @@ import { ExpiredBannersAlert } from "@/components/admin/ExpiredBannersAlert";
 import { BannerCard } from "@/components/admin/BannerCard";
 import { BannerHealthPanel } from "@/components/admin/BannerHealthPanel";
 import { BannerPreviewModal } from "@/components/admin/BannerPreviewModal";
+import { DEFAULT_BANNER_LINK } from "@/lib/bannerLink";
 
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -490,13 +491,15 @@ const AdminProgramacao = () => {
           baseOrder += 1;
           const bannerData: Parameters<typeof createBanner.mutateAsync>[0] = {
             image_url: publicUrl, category: selectedCategory, sort_order: baseOrder,
+            // Destino padrão da campanha; editável no cartão do banner.
+            link_url: DEFAULT_BANNER_LINK,
           };
           if (baseDate) {
             bannerData.publish_at = new Date(baseDate.getTime() + r * intervalMs).toISOString();
             bannerData.active = false;
           }
           if (defaultExpires) {
-            (bannerData as any).expires_at = new Date(defaultExpires).toISOString();
+            bannerData.expires_at = new Date(defaultExpires).toISOString();
           }
           try {
             await createBanner.mutateAsync(bannerData);
@@ -632,6 +635,13 @@ const AdminProgramacao = () => {
       await updateBanner.mutateAsync({ id, expires_at: value });
       toast.success(value ? "Expiração atualizada" : "Expiração removida");
     } catch { toast.error("Erro ao salvar expiração"); throw new Error(); }
+  };
+
+  const updateLink = async (id: string, value: string) => {
+    try {
+      await updateBanner.mutateAsync({ id, link_url: value });
+      toast.success("Destino do banner atualizado");
+    } catch { toast.error("Erro ao salvar destino do banner"); throw new Error(); }
   };
 
   const toggleSelect = (id: string, next: boolean) => {
@@ -786,6 +796,12 @@ const AdminProgramacao = () => {
             })}
 
           </div>
+
+          <p className="text-xs text-muted-foreground" role="note">
+            {selectedCategory === "cover"
+              ? "Categoria Capa: banner ativo e dentro do período aparece na home, acima da programação, com clique para o destino do cartão (padrão /assinar)."
+              : "Esta categoria não aparece no site — hoje só a categoria Capa tem espaço público (home). Banner aqui fica guardado, sem exibição."}
+          </p>
 
           <div className="glass-panel rounded-xl overflow-hidden">
             {/* Header */}
@@ -1048,6 +1064,7 @@ const AdminProgramacao = () => {
                                   onDelete={(id) => setDeleteId(id)}
                                   onUpdateTitle={updateTitle}
                                   onUpdateExpiresAt={updateExpiresAt}
+                                  onUpdateLink={updateLink}
                                 />
                               ))}
                             </div>

@@ -4,6 +4,9 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Radio, Clock, SearchX, RefreshCw, AlertCircle, Share2, Star } from "lucide-react";
 import { PremiumCTA } from "@/components/public/cinema/PremiumCTA";
+import { HomeCampaignBanner } from "@/components/public/HomeCampaignBanner";
+import { useBannersByCategory } from "@/hooks/useBanners";
+import { selectHomeCampaignBanners } from "@/lib/bannerCampaign";
 import { useAllDailyGamesRange, type DailyGame } from "@/hooks/useDailyGames";
 import { useRealtimeDailyGames } from "@/hooks/useRealtimeDailyGames";
 import {
@@ -84,6 +87,14 @@ const norm = (s: string) =>
 
 const ProgramacaoTab = () => {
   useRealtimeDailyGames();
+  // Campanha da home (banners "Capa"): sem banner ativo no período,
+  // nada muda; com banner, ele substitui o PremiumCTA do rodapé para
+  // não duplicar campanha na mesma tela.
+  const { data: coverBanners } = useBannersByCategory("cover");
+  const campaignBanners = useMemo(
+    () => selectHomeCampaignBanners(coverBanners),
+    [coverBanners],
+  );
   const [params, setParams] = useSearchParams();
   const today = getLocalDateString();
   const tomorrow = offsetDateStr(today, 1);
@@ -745,6 +756,8 @@ const ProgramacaoTab = () => {
         </div>
       </div>
 
+      <HomeCampaignBanner banners={campaignBanners} />
+
       {isError && (
         <div className="mb-4 flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-3" role="alert">
           <AlertCircle className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
@@ -974,9 +987,11 @@ const ProgramacaoTab = () => {
             Todos os horários no Horário de Brasília (GMT-3)
           </p>
 
-          <div className="mt-4 mb-2 md:max-w-[560px] md:mx-auto">
-            <PremiumCTA from="programacao-bottom" />
-          </div>
+          {campaignBanners.length === 0 && (
+            <div className="mt-4 mb-2 md:max-w-[560px] md:mx-auto">
+              <PremiumCTA from="programacao-bottom" />
+            </div>
+          )}
         </>
       )}
 

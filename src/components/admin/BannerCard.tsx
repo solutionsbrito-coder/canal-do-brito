@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Trash2, Clock, GripVertical, Pencil, Check, X, Copy, CalendarX } from "lucide-react";
+import { Trash2, Clock, GripVertical, Pencil, Check, X, Copy, CalendarX, Link2 } from "lucide-react";
+import { DEFAULT_BANNER_LINK, resolveBannerLink, validateBannerLink } from "@/lib/bannerLink";
 import { formatCountdown } from "@/lib/dateUtils";
 import { toast } from "sonner";
 import { CATEGORY_LABELS, type Banner } from "@/hooks/useBanners";
@@ -19,6 +20,7 @@ interface Props {
   onDelete: (id: string) => void;
   onUpdateTitle: (id: string, title: string) => Promise<void>;
   onUpdateExpiresAt: (id: string, value: string | null) => Promise<void>;
+  onUpdateLink: (id: string, value: string) => Promise<void>;
 }
 
 const isExpired = (b: Banner) => !!b.expires_at && new Date(b.expires_at) < new Date();
@@ -32,7 +34,7 @@ const statusBorder = (b: Banner) => {
 };
 
 export const BannerCard = ({
-  banner, selected, onSelect, onToggleActive, onDelete, onUpdateTitle, onUpdateExpiresAt,
+  banner, selected, onSelect, onToggleActive, onDelete, onUpdateTitle, onUpdateExpiresAt, onUpdateLink,
 }: Props) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: banner.id });
   const style = {
@@ -44,6 +46,8 @@ export const BannerCard = ({
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(banner.title || "");
+  const [editingLink, setEditingLink] = useState(false);
+  const [linkDraft, setLinkDraft] = useState(banner.link_url || DEFAULT_BANNER_LINK);
   const [editingExpires, setEditingExpires] = useState(false);
   const [expiresDraft, setExpiresDraft] = useState(
     banner.expires_at ? new Date(banner.expires_at).toISOString().slice(0, 16) : "",
@@ -56,6 +60,16 @@ export const BannerCard = ({
     try {
       await onUpdateTitle(banner.id, v);
       setEditingTitle(false);
+    } catch {/* toast handled upstream */}
+  };
+
+  const saveLink = async () => {
+    const result = validateBannerLink(linkDraft);
+    if (result.ok === false) { toast.error(result.error); return; }
+    try {
+      await onUpdateLink(banner.id, result.normalized);
+      setLinkDraft(result.normalized);
+      setEditingLink(false);
     } catch {/* toast handled upstream */}
   };
 
@@ -149,6 +163,39 @@ export const BannerCard = ({
               </span>
               <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingTitle(true)} aria-label="Editar título">
                 <Pencil className="h-3.5 w-3.5" />
+              </Button>
+            </>
+          )}
+        </div>
+
+        {/* Link de destino (clique do banner na home) */}
+        <div className="flex items-center gap-2 text-[10px] min-h-[28px]">
+          <Link2 className="h-3 w-3 text-muted-foreground/50 shrink-0" aria-hidden />
+          {editingLink ? (
+            <>
+              <Input
+                value={linkDraft}
+                onChange={(e) => setLinkDraft(e.target.value)}
+                placeholder={DEFAULT_BANNER_LINK}
+                aria-label="Link de destino do banner"
+                className="h-7 text-[10px] flex-1 min-w-0"
+                autoFocus
+                onKeyDown={(e) => { if (e.key === "Enter") saveLink(); if (e.key === "Escape") { setLinkDraft(banner.link_url || DEFAULT_BANNER_LINK); setEditingLink(false); } }}
+              />
+              <Button size="icon" variant="ghost" className="h-7 w-7" onClick={saveLink} aria-label="Salvar link de destino">
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              </Button>
+              <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setLinkDraft(banner.link_url || DEFAULT_BANNER_LINK); setEditingLink(false); }} aria-label="Cancelar edição do link">
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </>
+          ) : (
+            <>
+              <span className="flex-1 truncate text-muted-foreground" title={resolveBannerLink(banner.link_url)}>
+                Destino: {resolveBannerLink(banner.link_url)}
+              </span>
+              <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingLink(true)} aria-label="Editar link de destino">
+                <Pencil className="h-3 w-3" />
               </Button>
             </>
           )}
